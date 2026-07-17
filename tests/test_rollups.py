@@ -1,7 +1,12 @@
 import datetime
 
 from activity_tracker.models import Entry
-from activity_tracker.rollups import get_day_summary, get_range_summaries, total_score
+from activity_tracker.rollups import (
+    aggregate_categories,
+    get_day_summary,
+    get_range_summaries,
+    total_score,
+)
 
 DAY = datetime.date(2026, 7, 17)
 
@@ -44,3 +49,23 @@ def test_range_summaries_and_total_score(db_session, seed_categories):
     assert len(summaries) == 3
     assert [s.day for s in summaries] == [start, DAY, DAY + datetime.timedelta(days=1)]
     assert total_score(summaries) == 1
+
+
+def test_aggregate_categories_sums_across_days(db_session, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    other_day = DAY + datetime.timedelta(days=1)
+    db_session.add_all(
+        [
+            Entry(activity=morning_routine, entry_date=DAY),
+            Entry(activity=morning_routine, entry_date=other_day),
+            Entry(activity=walked_the_dog, entry_date=other_day),
+        ]
+    )
+    db_session.commit()
+
+    summaries = get_range_summaries(db_session, DAY, other_day)
+    aggregated = aggregate_categories(summaries)
+
+    scores = {cs.name: cs.score for cs in aggregated}
+    assert scores == {"Home": 2, "Exercise": 2}

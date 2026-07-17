@@ -154,6 +154,11 @@ main {
   opacity: 0.8;
 }
 
+.rollup-bars {
+  height: 6rem;
+  margin-top: 0.5rem;
+}
+
 /* Week / month grids */
 
 .calendar-grid {

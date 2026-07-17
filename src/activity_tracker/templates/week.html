@@ -11,7 +11,7 @@
   {% include "_day_cell.html" %}
   {% endfor %}
 </div>
-<div class="rollup">
-  <strong>Week total: {{ week_total }}</strong>
-</div>
+{% with rollup_label="Week total", rollup_total=week_total %}
+{% include "_rollup_bars.html" %}
+{% endwith %}
 {% endblock %}

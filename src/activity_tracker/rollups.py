@@ -75,3 +75,18 @@ def get_day_summary(session: Session, day: datetime.date) -> DaySummary:
 
 def total_score(summaries: list[DaySummary]) -> int:
     return sum(s.total_score for s in summaries)
+
+
+def aggregate_categories(summaries: list[DaySummary]) -> list[CategoryScore]:
+    """Per-category totals summed across every day in summaries, in category order."""
+    if not summaries:
+        return []
+
+    totals: dict[int, CategoryScore] = {
+        cs.category_id: CategoryScore(category_id=cs.category_id, name=cs.name, score=0)
+        for cs in summaries[0].categories
+    }
+    for summary in summaries:
+        for cs in summary.categories:
+            totals[cs.category_id].score += cs.score
+    return list(totals.values())

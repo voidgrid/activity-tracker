@@ -6,7 +6,14 @@ from flask import Flask, abort, g, redirect, render_template, url_for
 from activity_tracker.config import Config
 from activity_tracker.db import make_engine, make_session_factory
 from activity_tracker.models import Activity, Category, Entry
-from activity_tracker.rollups import DaySummary, get_day_summary, get_range_summaries, total_score
+from activity_tracker.rollups import (
+    CategoryScore,
+    DaySummary,
+    aggregate_categories,
+    get_day_summary,
+    get_range_summaries,
+    total_score,
+)
 
 # Distinct per-category colors for calendar bars. Deliberately avoids
 # yellow/red/green, which read as warning/status colors.
@@ -15,6 +22,11 @@ CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
 def max_category_score(summaries: list[DaySummary]) -> int:
     scores = [cs.score for s in summaries for cs in s.categories]
+    return max(scores) if scores and max(scores) > 0 else 1
+
+
+def max_score(category_scores: list[CategoryScore]) -> int:
+    scores = [cs.score for cs in category_scores]
     return max(scores) if scores and max(scores) > 0 else 1
 
 
@@ -127,6 +139,7 @@ def create_app(config: type[Config] = Config) -> Flask:
         start, end = week_bounds(anchor)
         session = get_session()
         summaries = get_range_summaries(session, start, end)
+        rollup_categories = aggregate_categories(summaries)
         return render_template(
             "week.html",
             start=start,
@@ -134,6 +147,8 @@ def create_app(config: type[Config] = Config) -> Flask:
             summaries=summaries,
             week_total=total_score(summaries),
             max_category_score=max_category_score(summaries),
+            rollup_categories=rollup_categories,
+            rollup_max_score=max_score(rollup_categories),
             prev_week=start - datetime.timedelta(days=7),
             next_week=start + datetime.timedelta(days=7),
         )
@@ -146,6 +161,7 @@ def create_app(config: type[Config] = Config) -> Flask:
         end = datetime.date(year, month, calendar.monthrange(year, month)[1])
         session = get_session()
         summaries = get_range_summaries(session, start, end)
+        rollup_categories = aggregate_categories(summaries)
 
         prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
         next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
@@ -158,6 +174,8 @@ def create_app(config: type[Config] = Config) -> Flask:
             summaries=summaries,
             month_total=total_score(summaries),
             max_category_score=max_category_score(summaries),
+            rollup_categories=rollup_categories,
+            rollup_max_score=max_score(rollup_categories),
             prev_year=prev_year,
             prev_month=prev_month,
             next_year=next_year,

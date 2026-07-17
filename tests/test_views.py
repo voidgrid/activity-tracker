@@ -68,6 +68,9 @@ def test_week_view_has_seven_day_cells(client, seed_categories):
 
     assert response.status_code == 200
     assert response.data.count(b'class="day-cell"') == 7
+    assert b"Week total: 0" in response.data
+    assert b"rollup-bars" in response.data
+    assert response.data.count(b"bar-column") == 2  # one per seeded category
 
 
 def test_month_view_has_one_cell_per_day(client, seed_categories):
@@ -76,6 +79,8 @@ def test_month_view_has_one_cell_per_day(client, seed_categories):
     assert response.status_code == 200
     days_in_month = calendar.monthrange(DAY.year, DAY.month)[1]
     assert response.data.count(b'class="day-cell"') == days_in_month
+    assert b"Month total: 0" in response.data
+    assert b"rollup-bars" in response.data
 
 
 def test_month_view_bad_month_is_404(client, seed_categories):

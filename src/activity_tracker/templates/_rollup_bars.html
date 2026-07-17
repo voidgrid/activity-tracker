@@ -1,0 +1,11 @@
+<div class="rollup">
+  <strong>{{ rollup_label }}: {{ rollup_total }}</strong>
+  <div class="single-day-bars rollup-bars">
+    {% for cs in rollup_categories %}
+    <div class="bar-column">
+      <span class="bar" style="height: {{ (cs.score / rollup_max_score * 100) | round(0, 'floor') }}%; background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>
+      <span class="bar-label">{{ cs.name }} ({{ cs.score }})</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
