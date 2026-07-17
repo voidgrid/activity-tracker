@@ -1,17 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Week of {{ start.isoformat() }} — Activity Tracker{% endblock %}
+{% block title %}Week of {{ data.start.isoformat() }} — Activity Tracker{% endblock %}
 {% block content %}
 <div class="range-nav">
   <a href="{{ url_for('week_view', date_str=prev_week.isoformat()) }}">&laquo; Prev</a>
-  <h1>{{ start.strftime('%b %-d') }} – {{ end.strftime('%b %-d, %Y') }}</h1>
+  <h1>{{ data.start.strftime('%b %-d') }} – {{ data.end.strftime('%b %-d, %Y') }}</h1>
   <a href="{{ url_for('week_view', date_str=next_week.isoformat()) }}">Next &raquo;</a>
 </div>
-<div class="calendar-grid">
-  {% for summary in summaries %}
-  {% include "_day_cell.html" %}
-  {% endfor %}
-</div>
-{% with rollup_label="Week total", rollup_total=week_total %}
-{% include "_rollup_bars.html" %}
-{% endwith %}
+{% include "_week_block.html" %}
 {% endblock %}

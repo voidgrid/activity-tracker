@@ -1,0 +1,11 @@
+<div class="calendar-grid">
+  {% for _ in data.leading_blanks %}
+  <div class="day-cell blank"></div>
+  {% endfor %}
+  {% for summary in data.summaries %}
+  {% include "_day_cell.html" %}
+  {% endfor %}
+</div>
+{% with rollup_label="Month total", rollup_total=data.month_total, rollup_categories=data.rollup_categories, rollup_max_score=data.rollup_max_score %}
+{% include "_rollup_bars.html" %}
+{% endwith %}

@@ -27,13 +27,17 @@ Every calendar view (day, week, month) is a set of day cells, each showing that 
 
 Separate from the calendar day view: the screen used to actually check off activities for a given day (the checkboxes described in the Overview). Links back and forth with the day view for that date.
 
+### Comparison
+
+Select multiple periods of the same type (days, weeks, or months — no mixing granularities) and see them stacked vertically for a quick visual comparison. Days show the existing single-day calendar bars (no roll-up math, just the visuals); weeks and months show their existing grid + roll-up bar chart, one per selected period.
+
 ## TODO
 
 [x] Choose DB (SQLite)
 [x] Define categories (see Categories and Activities section)
 [x] Define activities (see Categories and Activities section)
 [ ] Design interface
-[ ] Compare days, weeks, and months against each other based on their roll-ups
+[x] Compare days, weeks, and months against each other based on their roll-ups
 [dropped] OIDC Integration — this is a single-user app; access is instead restricted externally via Traefik middleware (see below)
 [ ] Traefik middleware access control (added at deployment time, not in-app)
 

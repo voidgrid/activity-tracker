@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Compare {{ period|capitalize }}s — Activity Tracker{% endblock %}
+{% block content %}
+<h1>Compare {{ period|capitalize }}s</h1>
+<nav class="compare-switch">
+  <a href="{{ url_for('compare_view', period='day') }}"{% if period == 'day' %} class="active"{% endif %}>Day</a>
+  <a href="{{ url_for('compare_view', period='week') }}"{% if period == 'week' %} class="active"{% endif %}>Week</a>
+  <a href="{{ url_for('compare_view', period='month') }}"{% if period == 'month' %} class="active"{% endif %}>Month</a>
+</nav>
+{% include "_compare_form.html" %}
+
+{% if not blocks %}
+<p class="empty-state">Pick one or more {{ period }}s above to compare them.</p>
+{% endif %}
+
+{% for data in blocks %}
+<section class="compare-block">
+  <h2><a href="{{ data.detail_url }}">{{ data.heading }}</a></h2>
+  {% include block_partial %}
+</section>
+{% endfor %}
+{% endblock %}

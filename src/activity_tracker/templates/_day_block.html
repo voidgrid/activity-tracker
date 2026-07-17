@@ -1,0 +1,17 @@
+<div class="single-day-bars" title="Total: {{ data.summary.total_score }}">
+  {% for cs in data.summary.categories %}
+  <div class="bar-column">
+    <span class="bar" style="height: {{ (cs.score / data.max_category_score * 100) | round(0, 'floor') }}%; background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>
+    <span class="bar-label">{{ cs.name }}</span>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="rollup">
+  <strong>Total: {{ data.summary.total_score }}</strong>
+  <ul class="rollup-categories">
+    {% for cs in data.summary.categories %}
+    <li><span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{{ cs.name }}: {{ cs.score }}</li>
+    {% endfor %}
+  </ul>
+</div>

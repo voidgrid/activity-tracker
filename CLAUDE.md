@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-A testable local interface is working: day/week/month calendar views with an HTMX checkbox interface and roll-ups, backed by Flask + SQLAlchemy + Alembic on SQLite. No Docker/deployment or Traefik middleware yet.
+A testable local interface is working: day/week/month calendar views with an HTMX checkbox interface, roll-ups, and a comparison view, backed by Flask + SQLAlchemy + Alembic on SQLite. No Docker/deployment or Traefik middleware yet.
 
 ## Commands
 
@@ -31,8 +31,10 @@ A self-hosted activity tracker: users check off daily activities across categori
 - **Config**: Activities and their categories/scores should be admin-configurable, not hardcoded — see the seed categories below as the initial data, not a fixed schema.
 - **Calendar views**: Day, week, and month views are all grids of day cells (each showing that day's activity bars), with a separate roll-up summary shown underneath the view rather than inside each cell. Week view is always 7 days; `Config.WEEK_START` (0=Monday..6=Sunday, env var `WEEK_START`) controls where weeks/month grids start — currently a hardcoded setting, not yet user-editable in the UI. Month view shows one cell per day in that month, with leading blank cells to align to the week-start day.
 - **Entry view vs. day view**: two distinct single-day screens. `/entry/<date>` is the checkbox interface for logging activities (`_day_activities.html` partial, swapped in via HTMX on `/entry/<date>/activities/<id>/toggle`). `/day/<date>` is a read-only single-day calendar view (bars per category, like a zoomed-in week/month cell) — no checkboxes. Each links to the other. `/` redirects to today's entry view.
-- **Routes** (`src/activity_tracker/app.py`): `/entry/<date>`, `/day/<date>`, `/week/<date>`, `/month/<year>/<month>`. Roll-up/bar math lives in `src/activity_tracker/rollups.py` (`get_day_summary`, `get_range_summaries`, `total_score`), shared by all views.
+- **Routes** (`src/activity_tracker/app.py`): `/entry/<date>`, `/day/<date>`, `/week/<date>`, `/month/<year>/<month>`, `/compare/<period>`. Roll-up/bar math lives in `src/activity_tracker/rollups.py` (`get_day_summary`, `get_range_summaries`, `total_score`, `aggregate_categories`), shared by all views.
 - **Category colors**: `CATEGORY_COLORS` in `app.py` assigns each category a distinct bar color (cycled by `Category.sort_order` index), injected into templates via a context processor as `category_colors`. Deliberately avoids yellow/red/green (warning-color associations) — currently blue/purple/teal/pink.
+- **View data pattern**: `day_view`/`week_view`/`month_view` each build their render context via a `build_*_block(session, ...)` helper (`build_day_block`, `build_week_block`, `build_month_block` in `app.py`) that returns a single dict passed to the template as `data`. The templates (`_day_block.html`, `_week_block.html`, `_month_block.html`) read from `data.*` rather than top-level context vars, so the exact same partials render both the single-period views and each stacked block on the comparison page — don't reintroduce top-level context vars for these, keep everything under `data`.
+- **Comparison view**: `/compare/<period>` (`period` = `day`/`week`/`month`) reads repeatable `?at=` query params (ISO dates for day/week — week `at` is any date within the target week, same anchor semantics as `/week/<date>`; `YYYY-MM` for month, matching `<input type="month">`). No `at` params renders a selection form (`_compare_form.html`, `COMPARE_FORM_SLOTS` = 6 optional inputs); invalid/blank values are silently skipped. Comparisons are same-granularity only — no mixing day/week/month. `compare.html` is one shared template that includes the right block partial dynamically via `block_partial` (a template-name string picked in the route).
 
 ## Open design questions (from README TODO)
 
@@ -40,8 +42,8 @@ A self-hosted activity tracker: users check off daily activities across categori
 - [x] Define final categories (see below)
 - [x] Define final activities (see below)
 - [dropped] OIDC integration — single-user app, access restricted externally via Traefik middleware instead
+- [x] Compare days, weeks, and months against each other based on their roll-ups (see `/compare/<period>` above)
 - Design interface
-- Compare days, weeks, and months against each other based on their roll-ups
 - Traefik middleware access control (deployment-time, not in-app)
 
 ## Categories and activities (defined in README, admin-configurable at runtime)

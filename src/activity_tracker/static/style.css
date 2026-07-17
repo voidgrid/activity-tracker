@@ -216,3 +216,50 @@ main {
     font-size: 0.85em;
   }
 }
+
+/* Compare view */
+
+.compare-switch {
+  display: flex;
+  gap: var(--gap);
+  margin-bottom: 1rem;
+}
+
+.compare-switch a {
+  text-decoration: none;
+  color: inherit;
+  opacity: 0.6;
+}
+
+.compare-switch a.active {
+  opacity: 1;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.compare-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.empty-state {
+  opacity: 0.7;
+}
+
+.compare-block {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+
+.compare-block h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.75rem;
+}
+
+.compare-block h2 a {
+  color: inherit;
+  text-decoration: none;
+}

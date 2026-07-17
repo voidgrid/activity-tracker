@@ -2,7 +2,7 @@
   <span class="date-number">{{ summary.day.day }}</span>
   <span class="bars" title="Total: {{ summary.total_score }}">
     {% for cs in summary.categories %}
-    <span class="bar" style="height: {{ (cs.score / max_category_score * 100) | round(0, 'floor') }}%; background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}" title="{{ cs.name }}: {{ cs.score }}"></span>
+    <span class="bar" style="height: {{ (cs.score / data.max_category_score * 100) | round(0, 'floor') }}%; background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}" title="{{ cs.name }}: {{ cs.score }}"></span>
     {% endfor %}
   </span>
 </a>

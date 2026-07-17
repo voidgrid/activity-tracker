@@ -1,20 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{{ start.strftime('%B %Y') }} — Activity Tracker{% endblock %}
+{% block title %}{{ data.start.strftime('%B %Y') }} — Activity Tracker{% endblock %}
 {% block content %}
 <div class="range-nav">
   <a href="{{ url_for('month_view', year=prev_year, month=prev_month) }}">&laquo; Prev</a>
-  <h1>{{ start.strftime('%B %Y') }}</h1>
+  <h1>{{ data.start.strftime('%B %Y') }}</h1>
   <a href="{{ url_for('month_view', year=next_year, month=next_month) }}">Next &raquo;</a>
 </div>
-<div class="calendar-grid">
-  {% for _ in leading_blanks %}
-  <div class="day-cell blank"></div>
-  {% endfor %}
-  {% for summary in summaries %}
-  {% include "_day_cell.html" %}
-  {% endfor %}
-</div>
-{% with rollup_label="Month total", rollup_total=month_total %}
-{% include "_rollup_bars.html" %}
-{% endwith %}
+{% include "_month_block.html" %}
 {% endblock %}

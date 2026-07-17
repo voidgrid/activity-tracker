@@ -1,7 +1,7 @@
 import calendar
 import datetime
 
-from flask import Flask, abort, g, redirect, render_template, url_for
+from flask import Flask, abort, g, redirect, render_template, request, url_for
 
 from activity_tracker.config import Config
 from activity_tracker.db import make_engine, make_session_factory
@@ -18,6 +18,11 @@ from activity_tracker.rollups import (
 # Distinct per-category colors for calendar bars. Deliberately avoids
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
+
+# Comparison view config, keyed by period.
+COMPARE_PARTIALS = {"day": "_day_block.html", "week": "_week_block.html", "month": "_month_block.html"}
+COMPARE_INPUT_TYPES = {"day": "date", "week": "date", "month": "month"}
+COMPARE_FORM_SLOTS = 6
 
 
 def max_category_score(summaries: list[DaySummary]) -> int:
@@ -50,7 +55,11 @@ def create_app(config: type[Config] = Config) -> Flask:
 
     @app.context_processor
     def inject_globals():
-        return {"today": datetime.date.today(), "category_colors": CATEGORY_COLORS}
+        return {
+            "today": datetime.date.today(),
+            "category_colors": CATEGORY_COLORS,
+            "compare_form_slots": COMPARE_FORM_SLOTS,
+        }
 
     def parse_date(date_str: str) -> datetime.date:
         try:
@@ -78,6 +87,44 @@ def create_app(config: type[Config] = Config) -> Flask:
         start = day - datetime.timedelta(days=offset)
         return start, start + datetime.timedelta(days=6)
 
+    def build_day_block(session, day: datetime.date) -> dict:
+        summary = get_day_summary(session, day)
+        return {
+            "day": day,
+            "summary": summary,
+            "max_category_score": max_category_score([summary]),
+        }
+
+    def build_week_block(session, anchor: datetime.date) -> dict:
+        start, end = week_bounds(anchor)
+        summaries = get_range_summaries(session, start, end)
+        rollup_categories = aggregate_categories(summaries)
+        return {
+            "start": start,
+            "end": end,
+            "summaries": summaries,
+            "week_total": total_score(summaries),
+            "max_category_score": max_category_score(summaries),
+            "rollup_categories": rollup_categories,
+            "rollup_max_score": max_score(rollup_categories),
+        }
+
+    def build_month_block(session, year: int, month: int) -> dict:
+        start = datetime.date(year, month, 1)
+        end = datetime.date(year, month, calendar.monthrange(year, month)[1])
+        summaries = get_range_summaries(session, start, end)
+        rollup_categories = aggregate_categories(summaries)
+        return {
+            "start": start,
+            "end": end,
+            "leading_blanks": range((start.weekday() - app.config["WEEK_START"]) % 7),
+            "summaries": summaries,
+            "month_total": total_score(summaries),
+            "max_category_score": max_category_score(summaries),
+            "rollup_categories": rollup_categories,
+            "rollup_max_score": max_score(rollup_categories),
+        }
+
     @app.get("/healthz")
     def healthz():
         with engine.connect():
@@ -92,12 +139,9 @@ def create_app(config: type[Config] = Config) -> Flask:
     def day_view(date_str):
         day = parse_date(date_str)
         session = get_session()
-        summary = get_day_summary(session, day)
         return render_template(
             "day.html",
-            day=day,
-            summary=summary,
-            max_category_score=max_category_score([summary]),
+            data=build_day_block(session, day),
             prev_day=day - datetime.timedelta(days=1),
             next_day=day + datetime.timedelta(days=1),
         )
@@ -136,50 +180,85 @@ def create_app(config: type[Config] = Config) -> Flask:
     @app.get("/week/<date_str>")
     def week_view(date_str):
         anchor = parse_date(date_str)
-        start, end = week_bounds(anchor)
         session = get_session()
-        summaries = get_range_summaries(session, start, end)
-        rollup_categories = aggregate_categories(summaries)
+        data = build_week_block(session, anchor)
         return render_template(
             "week.html",
-            start=start,
-            end=end,
-            summaries=summaries,
-            week_total=total_score(summaries),
-            max_category_score=max_category_score(summaries),
-            rollup_categories=rollup_categories,
-            rollup_max_score=max_score(rollup_categories),
-            prev_week=start - datetime.timedelta(days=7),
-            next_week=start + datetime.timedelta(days=7),
+            data=data,
+            prev_week=data["start"] - datetime.timedelta(days=7),
+            next_week=data["start"] + datetime.timedelta(days=7),
         )
 
     @app.get("/month/<int:year>/<int:month>")
     def month_view(year, month):
         if not (1 <= month <= 12):
             abort(404)
-        start = datetime.date(year, month, 1)
-        end = datetime.date(year, month, calendar.monthrange(year, month)[1])
         session = get_session()
-        summaries = get_range_summaries(session, start, end)
-        rollup_categories = aggregate_categories(summaries)
+        data = build_month_block(session, year, month)
 
         prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
         next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
 
         return render_template(
             "month.html",
-            start=start,
-            end=end,
-            leading_blanks=range((start.weekday() - app.config["WEEK_START"]) % 7),
-            summaries=summaries,
-            month_total=total_score(summaries),
-            max_category_score=max_category_score(summaries),
-            rollup_categories=rollup_categories,
-            rollup_max_score=max_score(rollup_categories),
+            data=data,
             prev_year=prev_year,
             prev_month=prev_month,
             next_year=next_year,
             next_month=next_month,
+        )
+
+    @app.get("/compare/<period>")
+    def compare_view(period):
+        if period not in COMPARE_PARTIALS:
+            abort(404)
+
+        session = get_session()
+        raw_values = [v for v in request.args.getlist("at") if v]
+        blocks = []
+
+        if period == "day":
+            for value in raw_values:
+                try:
+                    day = datetime.date.fromisoformat(value)
+                except ValueError:
+                    continue
+                block = build_day_block(session, day)
+                block["heading"] = day.strftime("%A, %B %-d, %Y")
+                block["detail_url"] = url_for("day_view", date_str=day.isoformat())
+                blocks.append(block)
+        elif period == "week":
+            for value in raw_values:
+                try:
+                    anchor = datetime.date.fromisoformat(value)
+                except ValueError:
+                    continue
+                block = build_week_block(session, anchor)
+                block["heading"] = (
+                    f"{block['start'].strftime('%b %-d')} – {block['end'].strftime('%b %-d, %Y')}"
+                )
+                block["detail_url"] = url_for("week_view", date_str=block["start"].isoformat())
+                blocks.append(block)
+        else:
+            for value in raw_values:
+                try:
+                    parsed = datetime.datetime.strptime(value, "%Y-%m")
+                except ValueError:
+                    continue
+                block = build_month_block(session, parsed.year, parsed.month)
+                block["heading"] = block["start"].strftime("%B %Y")
+                block["detail_url"] = url_for(
+                    "month_view", year=block["start"].year, month=block["start"].month
+                )
+                blocks.append(block)
+
+        return render_template(
+            "compare.html",
+            period=period,
+            input_type=COMPARE_INPUT_TYPES[period],
+            block_partial=COMPARE_PARTIALS[period],
+            blocks=blocks,
+            selected=raw_values,
         )
 
     return app
