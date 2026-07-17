@@ -11,12 +11,11 @@ def test_compare_bad_period_is_404(client, seed_categories):
     assert response.status_code == 404
 
 
-def test_compare_day_no_params_shows_form(client, seed_categories):
+def test_compare_day_no_params_shows_picker(client, seed_categories):
     response = client.get("/compare/day")
 
     assert response.status_code == 200
-    assert b'<form method="get"' in response.data
-    assert response.data.count(b'type="date"') == 6
+    assert b"picker-nav" in response.data
     assert b"compare-block" not in response.data
 
 
@@ -71,8 +70,33 @@ def test_compare_month_stacks_month_grids(client, seed_categories):
     assert b"June 2026" in response.data
 
 
-def test_compare_month_no_params_shows_month_inputs(client, seed_categories):
+def test_compare_month_no_params_shows_month_picker(client, seed_categories):
     response = client.get("/compare/month")
 
     assert response.status_code == 200
-    assert response.data.count(b'type="month"') == 6
+    assert response.data.count(b'class="day-cell picker-cell') == 12
+
+
+def test_compare_day_picker_marks_selected_cell(client, seed_categories):
+    response = client.get(f"/compare/day?at={DAY.isoformat()}&view={DAY.strftime('%Y-%m')}")
+
+    assert response.status_code == 200
+    assert b'class="day-cell picker-cell selected"' in response.data
+
+
+def test_compare_view_param_does_not_lose_at_selection(client, seed_categories):
+    other_month_day = datetime.date(2026, 8, 5)
+    response = client.get(f"/compare/day?at={other_month_day.isoformat()}&view=2026-07")
+
+    assert response.status_code == 200
+    # the comparison block for the selected day still renders even though
+    # the picker itself is paged to a different month (July, per `view`).
+    assert response.data.count(b'class="compare-block"') == 1
+    assert response.data.count(b'class="day-cell picker-cell') == 31
+
+
+def test_compare_week_picker_selects_whole_week_row(client, seed_categories):
+    response = client.get(f"/compare/week?at={DAY.isoformat()}&view={DAY.strftime('%Y-%m')}")
+
+    assert response.status_code == 200
+    assert response.data.count(b'class="day-cell picker-cell selected"') == 7

@@ -1,6 +1,0 @@
-<form method="get" class="compare-form">
-  {% for i in range(compare_form_slots) %}
-  <input type="{{ input_type }}" name="at" value="{{ selected[i] if i < selected|length else '' }}">
-  {% endfor %}
-  <button type="submit">Compare</button>
-</form>

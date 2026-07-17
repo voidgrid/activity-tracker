@@ -21,8 +21,17 @@ CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
 # Comparison view config, keyed by period.
 COMPARE_PARTIALS = {"day": "_day_block.html", "week": "_week_block.html", "month": "_month_block.html"}
-COMPARE_INPUT_TYPES = {"day": "date", "week": "date", "month": "month"}
-COMPARE_FORM_SLOTS = 6
+COMPARE_PICKER_PARTIALS = {
+    "day": "_compare_picker_days.html",
+    "week": "_compare_picker_days.html",
+    "month": "_compare_picker_months.html",
+}
+
+
+def toggle_at(values: list[str], value: str) -> list[str]:
+    if value in values:
+        return [v for v in values if v != value]
+    return values + [value]
 
 
 def max_category_score(summaries: list[DaySummary]) -> int:
@@ -55,11 +64,7 @@ def create_app(config: type[Config] = Config) -> Flask:
 
     @app.context_processor
     def inject_globals():
-        return {
-            "today": datetime.date.today(),
-            "category_colors": CATEGORY_COLORS,
-            "compare_form_slots": COMPARE_FORM_SLOTS,
-        }
+        return {"today": datetime.date.today(), "category_colors": CATEGORY_COLORS}
 
     def parse_date(date_str: str) -> datetime.date:
         try:
@@ -123,6 +128,82 @@ def create_app(config: type[Config] = Config) -> Flask:
             "max_category_score": max_category_score(summaries),
             "rollup_categories": rollup_categories,
             "rollup_max_score": max_score(rollup_categories),
+        }
+
+    def parse_view_month(value: str | None) -> tuple[int, int]:
+        if value:
+            try:
+                parsed = datetime.datetime.strptime(value, "%Y-%m")
+                return parsed.year, parsed.month
+            except ValueError:
+                pass
+        today = datetime.date.today()
+        return today.year, today.month
+
+    def parse_view_year(value: str | None) -> int:
+        if value:
+            try:
+                return int(value)
+            except ValueError:
+                pass
+        return datetime.date.today().year
+
+    def build_day_week_picker(
+        period: str, view_year: int, view_month: int, at_values: list[str]
+    ) -> dict:
+        start = datetime.date(view_year, view_month, 1)
+        days_in_month = calendar.monthrange(view_year, view_month)[1]
+        leading_blanks = range((start.weekday() - app.config["WEEK_START"]) % 7)
+
+        cells = []
+        for day_num in range(1, days_in_month + 1):
+            day = datetime.date(view_year, view_month, day_num)
+            value = week_bounds(day)[0].isoformat() if period == "week" else day.isoformat()
+            toggle_url = url_for(
+                "compare_view",
+                period=period,
+                at=toggle_at(at_values, value),
+                view=f"{view_year:04d}-{view_month:02d}",
+            )
+            cells.append({"day": day, "selected": value in at_values, "toggle_url": toggle_url})
+
+        prev_year, prev_month = (view_year - 1, 12) if view_month == 1 else (view_year, view_month - 1)
+        next_year, next_month = (view_year + 1, 1) if view_month == 12 else (view_year, view_month + 1)
+        return {
+            "start": start,
+            "leading_blanks": leading_blanks,
+            "cells": cells,
+            "prev_view_url": url_for(
+                "compare_view", period=period, at=at_values, view=f"{prev_year:04d}-{prev_month:02d}"
+            ),
+            "next_view_url": url_for(
+                "compare_view", period=period, at=at_values, view=f"{next_year:04d}-{next_month:02d}"
+            ),
+        }
+
+    def build_month_picker(view_year: int, at_values: list[str]) -> dict:
+        cells = []
+        for month_num in range(1, 13):
+            value = f"{view_year:04d}-{month_num:02d}"
+            toggle_url = url_for(
+                "compare_view", period="month", at=toggle_at(at_values, value), view=str(view_year)
+            )
+            cells.append(
+                {
+                    "label": datetime.date(view_year, month_num, 1).strftime("%B"),
+                    "selected": value in at_values,
+                    "toggle_url": toggle_url,
+                }
+            )
+        return {
+            "year": view_year,
+            "cells": cells,
+            "prev_view_url": url_for(
+                "compare_view", period="month", at=at_values, view=str(view_year - 1)
+            ),
+            "next_view_url": url_for(
+                "compare_view", period="month", at=at_values, view=str(view_year + 1)
+            ),
         }
 
     @app.get("/healthz")
@@ -215,6 +296,24 @@ def create_app(config: type[Config] = Config) -> Flask:
 
         session = get_session()
         raw_values = [v for v in request.args.getlist("at") if v]
+
+        if period == "week":
+            # Normalize every `at` value to its week's Monday-anchor so an
+            # arbitrary in-week date (e.g. from /week/<date> semantics) and
+            # the picker's own anchor-based toggle links always agree on
+            # what "this week is selected" means.
+            seen = set()
+            normalized = []
+            for value in raw_values:
+                try:
+                    anchor = week_bounds(datetime.date.fromisoformat(value))[0].isoformat()
+                except ValueError:
+                    continue
+                if anchor not in seen:
+                    seen.add(anchor)
+                    normalized.append(anchor)
+            raw_values = normalized
+
         blocks = []
 
         if period == "day":
@@ -252,13 +351,19 @@ def create_app(config: type[Config] = Config) -> Flask:
                 )
                 blocks.append(block)
 
+        if period == "month":
+            picker = build_month_picker(parse_view_year(request.args.get("view")), raw_values)
+        else:
+            view_year, view_month = parse_view_month(request.args.get("view"))
+            picker = build_day_week_picker(period, view_year, view_month, raw_values)
+
         return render_template(
             "compare.html",
             period=period,
-            input_type=COMPARE_INPUT_TYPES[period],
             block_partial=COMPARE_PARTIALS[period],
+            picker_partial=COMPARE_PICKER_PARTIALS[period],
+            picker=picker,
             blocks=blocks,
-            selected=raw_values,
         )
 
     return app

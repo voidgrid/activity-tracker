@@ -1,0 +1,15 @@
+<div class="picker-nav">
+  <a href="{{ picker.prev_view_url }}">&laquo;</a>
+  <strong>{{ picker.start.strftime('%B %Y') }}</strong>
+  <a href="{{ picker.next_view_url }}">&raquo;</a>
+</div>
+<div class="calendar-grid picker-grid">
+  {% for _ in picker.leading_blanks %}
+  <div class="day-cell blank"></div>
+  {% endfor %}
+  {% for cell in picker.cells %}
+  <a class="day-cell picker-cell{% if cell.selected %} selected{% endif %}" href="{{ cell.toggle_url }}">
+    <span class="date-number">{{ cell.day.day }}</span>
+  </a>
+  {% endfor %}
+</div>

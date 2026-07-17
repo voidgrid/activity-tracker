@@ -237,15 +237,51 @@ main {
   color: var(--accent);
 }
 
-.compare-form {
+.empty-state {
+  opacity: 0.7;
+}
+
+.picker-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-bottom: 0.5rem;
+}
+
+.picker-nav a {
+  text-decoration: none;
+  color: var(--accent);
+}
+
+.picker-grid {
   margin-bottom: 1.5rem;
 }
 
-.empty-state {
-  opacity: 0.7;
+.picker-cell {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+.picker-cell.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.picker-grid-months {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+@media (max-width: 30rem) {
+  .picker-grid-months {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .compare-block {

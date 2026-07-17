@@ -7,7 +7,7 @@
   <a href="{{ url_for('compare_view', period='week') }}"{% if period == 'week' %} class="active"{% endif %}>Week</a>
   <a href="{{ url_for('compare_view', period='month') }}"{% if period == 'month' %} class="active"{% endif %}>Month</a>
 </nav>
-{% include "_compare_form.html" %}
+{% include picker_partial %}
 
 {% if not blocks %}
 <p class="empty-state">Pick one or more {{ period }}s above to compare them.</p>

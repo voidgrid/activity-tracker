@@ -1,0 +1,12 @@
+<div class="picker-nav">
+  <a href="{{ picker.prev_view_url }}">&laquo;</a>
+  <strong>{{ picker.year }}</strong>
+  <a href="{{ picker.next_view_url }}">&raquo;</a>
+</div>
+<div class="picker-grid picker-grid-months">
+  {% for cell in picker.cells %}
+  <a class="day-cell picker-cell{% if cell.selected %} selected{% endif %}" href="{{ cell.toggle_url }}">
+    {{ cell.label }}
+  </a>
+  {% endfor %}
+</div>
