@@ -1,0 +1,32 @@
+<div id="day-activities">
+  {% for category in categories %}
+  <section class="category">
+    <h2>{{ category.name }}</h2>
+    <ul class="activity-list">
+      {% for activity in category.activities if activity.is_active %}
+      <li>
+        <label>
+          <input
+            type="checkbox"
+            {% if activity.id in checked_activity_ids %}checked{% endif %}
+            hx-post="{{ url_for('toggle_activity', date_str=day.isoformat(), activity_id=activity.id) }}"
+            hx-target="#day-activities"
+            hx-swap="outerHTML"
+          >
+          {{ activity.name }} <span class="score">({{ activity.score }})</span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+
+  <div class="rollup">
+    <strong>Total: {{ summary.total_score }}</strong>
+    <ul class="rollup-categories">
+      {% for cs in summary.categories %}
+      <li>{{ cs.name }}: {{ cs.score }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>

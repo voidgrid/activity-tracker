@@ -1,0 +1,154 @@
+:root {
+  color-scheme: light dark;
+  --gap: 0.75rem;
+  --border: light-dark(#ccc, #444);
+  --bar-bg: light-dark(#e5e5e5, #333);
+  --accent: #4a7fd6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+}
+
+.top-nav {
+  display: flex;
+  gap: var(--gap);
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.top-nav a {
+  text-decoration: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+main {
+  padding: 1rem;
+  max-width: 60rem;
+  margin: 0 auto;
+}
+
+.day-nav,
+.range-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-bottom: 1rem;
+}
+
+.day-nav a,
+.range-nav a {
+  white-space: nowrap;
+}
+
+.category {
+  margin-bottom: 1.25rem;
+}
+
+.category h2 {
+  font-size: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.activity-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.score {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+
+.rollup {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.rollup-categories {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.9em;
+  opacity: 0.8;
+}
+
+/* Week / month grids */
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.5rem;
+}
+
+.day-cell {
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.4rem;
+  min-height: 4.5rem;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.day-cell.blank {
+  border: none;
+}
+
+.day-cell .date-number {
+  font-weight: 600;
+  font-size: 0.85em;
+}
+
+.day-cell .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 2rem;
+  background: var(--bar-bg);
+  border-radius: 0.2rem;
+  padding: 2px;
+}
+
+.day-cell .bar {
+  flex: 1;
+  background: var(--accent);
+  border-radius: 1px;
+  min-height: 2px;
+}
+
+@media (max-width: 30rem) {
+  .calendar-grid {
+    gap: 0.25rem;
+  }
+
+  .day-cell {
+    min-height: 3.5rem;
+    padding: 0.25rem;
+    font-size: 0.85em;
+  }
+}

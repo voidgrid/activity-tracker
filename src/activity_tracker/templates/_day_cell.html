@@ -1,0 +1,8 @@
+<a class="day-cell" href="{{ url_for('day_view', date_str=summary.day.isoformat()) }}">
+  <span class="date-number">{{ summary.day.day }}</span>
+  <span class="bars" title="Total: {{ summary.total_score }}">
+    {% for cs in summary.categories %}
+    <span class="bar" style="height: {{ (cs.score / max_category_score * 100) | round(0, 'floor') }}%" title="{{ cs.name }}: {{ cs.score }}"></span>
+    {% endfor %}
+  </span>
+</a>

@@ -1,8 +1,8 @@
 """seed categories and activities
 
-Revision ID: adb845c9b6a8
-Revises: de876c3c9ccb
-Create Date: 2026-07-17 11:44:37.802095
+Revision ID: fc6f04953b65
+Revises: c04310c26845
+Create Date: 2026-07-17 11:57:30.765567
 
 """
 from typing import Sequence, Union
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'adb845c9b6a8'
-down_revision: Union[str, Sequence[str], None] = 'de876c3c9ccb'
+revision: str = 'fc6f04953b65'
+down_revision: Union[str, Sequence[str], None] = 'c04310c26845'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

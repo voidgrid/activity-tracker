@@ -1,0 +1,67 @@
+import calendar
+import datetime
+
+from activity_tracker.db import make_session_factory
+from activity_tracker.models import Entry
+
+DAY = datetime.date(2026, 7, 17)  # a Friday
+
+
+def test_day_view_renders_activities(client, seed_categories):
+    response = client.get(f"/day/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"Morning Routine" in response.data
+    assert b"Walked the Dog" in response.data
+    assert b"Total: 0" in response.data
+
+
+def test_day_view_bad_date_is_404(client, seed_categories):
+    response = client.get("/day/not-a-date")
+
+    assert response.status_code == 404
+
+
+def test_toggle_activity_creates_and_removes_entry(client, engine, seed_categories):
+    activity_id = seed_categories["home"].activities[0].id
+    toggle_url = f"/day/{DAY.isoformat()}/activities/{activity_id}/toggle"
+    session_factory = make_session_factory(engine)
+
+    response = client.post(toggle_url)
+    assert response.status_code == 200
+    assert b"Total: 1" in response.data
+    with session_factory() as session:
+        assert session.query(Entry).filter_by(activity_id=activity_id).count() == 1
+
+    response = client.post(toggle_url)
+    assert response.status_code == 200
+    assert b"Total: 0" in response.data
+    with session_factory() as session:
+        assert session.query(Entry).filter_by(activity_id=activity_id).count() == 0
+
+
+def test_toggle_unknown_activity_is_404(client, seed_categories):
+    response = client.post(f"/day/{DAY.isoformat()}/activities/9999/toggle")
+
+    assert response.status_code == 404
+
+
+def test_week_view_has_seven_day_cells(client, seed_categories):
+    response = client.get(f"/week/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert response.data.count(b'class="day-cell"') == 7
+
+
+def test_month_view_has_one_cell_per_day(client, seed_categories):
+    response = client.get(f"/month/{DAY.year}/{DAY.month}")
+
+    assert response.status_code == 200
+    days_in_month = calendar.monthrange(DAY.year, DAY.month)[1]
+    assert response.data.count(b'class="day-cell"') == days_in_month
+
+
+def test_month_view_bad_month_is_404(client, seed_categories):
+    response = client.get(f"/month/{DAY.year}/13")
+
+    assert response.status_code == 404

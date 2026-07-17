@@ -5,7 +5,7 @@ The goal is to design a basic activity tracker that tracks three categories of a
 
 ## Design Specs
 
-This should be a docker first application written in Python using Gnuicorn to serve the web site. OIDC should be the authenrication method from the state. Security is important and nothing should be exposed that would allow a bad actor to use the site. 
+This should be a docker first application written in Python using Gnuicorn to serve the web site. This is a single-user app with no login/auth code inside the application itself — access is restricted externally via Traefik middleware in front of the container. Security is important and nothing should be exposed that would allow a bad actor to use the site.
 
 ### Database
 
@@ -29,8 +29,9 @@ Every view (day, week, month) is a set of day cells, each showing that day's act
 [x] Define categories (see Categories and Activities section)
 [x] Define activities (see Categories and Activities section)
 [ ] Design interface
-[ ] OIDC Intergration
 [ ] Compare days, weeks, and months against each other based on their roll-ups
+[dropped] OIDC Integration — this is a single-user app; access is instead restricted externally via Traefik middleware (see below)
+[ ] Traefik middleware access control (added at deployment time, not in-app)
 
 ## Categories and Activities
 

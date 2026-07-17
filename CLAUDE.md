@@ -4,15 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Backend + DB skeleton is in place: a Flask app factory, SQLAlchemy models, and Alembic migrations (schema + seed data). No routes/templates/HTMX, Docker, or OIDC yet.
+A testable local interface is working: day/week/month calendar views with an HTMX checkbox interface and roll-ups, backed by Flask + SQLAlchemy + Alembic on SQLite. No Docker/deployment or Traefik middleware yet.
 
 ## Commands
 
 - `uv sync` — install dependencies
 - `uv run alembic upgrade head` — create/update `instance/activity_tracker.db` (runs schema + seed migrations)
 - `uv run alembic downgrade -1` — roll back one migration
-- `uv run pytest` — run the test suite (models use an in-memory SQLite DB, no need to run migrations first)
-- `uv run flask --app src/activity_tracker/app run` — run the dev server, then `curl localhost:5000/healthz`
+- `uv run pytest` — run the test suite (uses a temp-file SQLite DB per test, no need to run migrations first)
+- `uv run flask --app src/activity_tracker/app run` — run the dev server, then visit `localhost:5000/` (redirects to today's day view)
 - `uv run gunicorn activity_tracker.wsgi:app` — run via Gunicorn (matches production entrypoint)
 
 ## What this project is
@@ -24,21 +24,23 @@ A self-hosted activity tracker: users check off daily activities across categori
 - **Deployment**: Docker-first (not yet containerized).
 - **Backend**: Python/Flask, served via Gunicorn in production (`src/activity_tracker/wsgi.py`; README says "Gnuicorn" — this is a typo for Gunicorn).
 - **Database**: SQLite, via SQLAlchemy models (`src/activity_tracker/models.py`) and Alembic migrations (`migrations/`). Chosen for its fit with the workload — an embedded DB taking frequent small writes from a Python/Gunicorn app, with WAL-mode concurrency and no extra infra needed in Docker. Revisit and switch to DuckDB if the app later needs heavy analytical/aggregation queries (e.g. large historical rollups or ad hoc analysis across years of data) that outgrow SQLite's OLTP-oriented design.
-- **Data model**: `users` (one row per person — the app is for two people; `oidc_subject` is nullable until OIDC lands), `categories`, `activities` (belongs to a category, has a `score`, `is_active` for retiring without deleting history), `entries` (one row per user/activity/day checkoff, unique on `(user_id, activity_id, entry_date)`).
-- **Auth**: OIDC (OpenID Connect), sourced from the state (state-provided identity provider). Security is a stated priority: nothing should be exposed that would let a bad actor access the site.
-- **Frontend**: Reactive/responsive web UI, must work well on phone, tablet, laptop, and desktop. Server-rendered HTML with HTMX for partial-page interactivity — no separate JSON/REST API, since this is a single personal-use app (for the user and their wife) with no external consumers.
+- **Data model**: single-user — `categories`, `activities` (belongs to a category, has a `score`, `is_active` for retiring without deleting history), `entries` (one row per activity/day checkoff, unique on `(activity_id, entry_date)`).
+- **Auth**: none in-app. This is a single-user app; access is restricted externally via Traefik middleware in front of the container once deployed. Do not add login/session/user code to the app itself.
+- **Frontend**: Reactive/responsive web UI, must work well on phone, tablet, laptop, and desktop. Server-rendered HTML with HTMX for partial-page interactivity — no separate JSON/REST API, since this is a single-user personal-use app with no external consumers. HTMX is vendored locally in `static/`, not loaded from a CDN.
 - **Container registry**: Forgejo will host the Docker image once containerization work begins (not yet set up).
 - **Config**: Activities and their categories/scores should be admin-configurable, not hardcoded — see the seed categories below as the initial data, not a fixed schema.
-- **Calendar views**: Day, week, and month views are all grids of day cells (each showing that day's activity bars), with a separate roll-up summary shown underneath the view rather than inside each cell. Week view is always 7 days, with a configurable option for the week to start on Sunday or Monday. Month view shows one cell per day in that month.
+- **Calendar views**: Day, week, and month views are all grids of day cells (each showing that day's activity bars), with a separate roll-up summary shown underneath the view rather than inside each cell. Week view is always 7 days; `Config.WEEK_START` (0=Monday..6=Sunday, env var `WEEK_START`) controls where weeks/month grids start — currently a hardcoded setting, not yet user-editable in the UI. Month view shows one cell per day in that month, with leading blank cells to align to the week-start day.
+- **Routes** (`src/activity_tracker/app.py`): `/` redirects to today's day view; `/day/<date>` (checkbox interface, `_day_activities.html` partial swapped in via HTMX on `/day/<date>/activities/<id>/toggle`); `/week/<date>`; `/month/<year>/<month>`. Roll-up/bar math lives in `src/activity_tracker/rollups.py` (`get_day_summary`, `get_range_summaries`, `total_score`), shared by all three views.
 
 ## Open design questions (from README TODO)
 
 - [x] Choose DB (SQLite)
 - [x] Define final categories (see below)
 - [x] Define final activities (see below)
+- [dropped] OIDC integration — single-user app, access restricted externally via Traefik middleware instead
 - Design interface
-- OIDC integration approach
 - Compare days, weeks, and months against each other based on their roll-ups
+- Traefik middleware access control (deployment-time, not in-app)
 
 ## Categories and activities (defined in README, admin-configurable at runtime)
 
