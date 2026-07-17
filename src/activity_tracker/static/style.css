@@ -56,6 +56,31 @@ main {
 .category h2 {
   font-size: 1rem;
   margin-bottom: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.rollup-categories li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.view-switch {
+  margin-top: 1rem;
+}
+
+.view-switch a {
+  color: var(--accent);
 }
 
 .activity-list {
@@ -92,6 +117,40 @@ main {
   flex-wrap: wrap;
   gap: 0.75rem;
   font-size: 0.9em;
+  opacity: 0.8;
+}
+
+/* Single-day calendar view */
+
+.single-day-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+  height: 10rem;
+  background: var(--bar-bg);
+  border-radius: 0.4rem;
+  padding: 0.75rem;
+}
+
+.bar-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 0.4rem;
+}
+
+.bar-column .bar {
+  width: 60%;
+  border-radius: 0.2rem 0.2rem 0 0;
+  min-height: 2px;
+}
+
+.bar-column .bar-label {
+  font-size: 0.8em;
+  text-align: center;
   opacity: 0.8;
 }
 

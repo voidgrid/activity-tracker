@@ -8,6 +8,10 @@ from activity_tracker.db import make_engine, make_session_factory
 from activity_tracker.models import Activity, Category, Entry
 from activity_tracker.rollups import DaySummary, get_day_summary, get_range_summaries, total_score
 
+# Distinct per-category colors for calendar bars. Deliberately avoids
+# yellow/red/green, which read as warning/status colors.
+CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
+
 
 def max_category_score(summaries: list[DaySummary]) -> int:
     scores = [cs.score for s in summaries for cs in s.categories]
@@ -33,8 +37,8 @@ def create_app(config: type[Config] = Config) -> Flask:
             session.close()
 
     @app.context_processor
-    def inject_today():
-        return {"today": datetime.date.today()}
+    def inject_globals():
+        return {"today": datetime.date.today(), "category_colors": CATEGORY_COLORS}
 
     def parse_date(date_str: str) -> datetime.date:
         try:
@@ -42,7 +46,7 @@ def create_app(config: type[Config] = Config) -> Flask:
         except ValueError:
             abort(404)
 
-    def day_context(day: datetime.date) -> dict:
+    def entry_context(day: datetime.date) -> dict:
         session = get_session()
         categories = session.query(Category).order_by(Category.sort_order).all()
         checked_activity_ids = {
@@ -70,19 +74,33 @@ def create_app(config: type[Config] = Config) -> Flask:
 
     @app.get("/")
     def index():
-        return redirect(url_for("day_view", date_str=datetime.date.today().isoformat()))
+        return redirect(url_for("entry_view", date_str=datetime.date.today().isoformat()))
 
     @app.get("/day/<date_str>")
     def day_view(date_str):
         day = parse_date(date_str)
+        session = get_session()
+        summary = get_day_summary(session, day)
         return render_template(
             "day.html",
+            day=day,
+            summary=summary,
+            max_category_score=max_category_score([summary]),
             prev_day=day - datetime.timedelta(days=1),
             next_day=day + datetime.timedelta(days=1),
-            **day_context(day),
         )
 
-    @app.post("/day/<date_str>/activities/<int:activity_id>/toggle")
+    @app.get("/entry/<date_str>")
+    def entry_view(date_str):
+        day = parse_date(date_str)
+        return render_template(
+            "entry.html",
+            prev_day=day - datetime.timedelta(days=1),
+            next_day=day + datetime.timedelta(days=1),
+            **entry_context(day),
+        )
+
+    @app.post("/entry/<date_str>/activities/<int:activity_id>/toggle")
     def toggle_activity(date_str, activity_id):
         day = parse_date(date_str)
         session = get_session()
@@ -101,7 +119,7 @@ def create_app(config: type[Config] = Config) -> Flask:
             session.delete(existing)
         session.commit()
 
-        return render_template("_day_activities.html", **day_context(day))
+        return render_template("_day_activities.html", **entry_context(day))
 
     @app.get("/week/<date_str>")
     def week_view(date_str):

@@ -17,11 +17,15 @@ Server-rendered HTML (no separate JSON/REST API — this is a single personal-us
 
 ### Calendar Views
 
-Every view (day, week, month) is a set of day cells, each showing that day's activity bars, with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell.
+Every calendar view (day, week, month) is a set of day cells, each showing that day's activity bars, with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell. Each category gets its own distinct bar color, chosen to stay away from yellow, red, and green so they don't read as warning colors.
 
-- **Day view**: a single day.
+- **Day view**: a single day, shown the same way a day cell would be (bars per category + roll-up) — the calendar-style zoomed-in view of one day. Distinct from the entry view below.
 - **Week view**: seven days. Add an option to choose whether the week starts on Sunday or Monday.
 - **Month view**: however many days are in the month, shown as individual day cells, with a roll-up at the bottom of the view.
+
+### Entry View
+
+Separate from the calendar day view: the screen used to actually check off activities for a given day (the checkboxes described in the Overview). Links back and forth with the day view for that date.
 
 ## TODO
 

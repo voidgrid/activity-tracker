@@ -9,6 +9,7 @@
 </head>
 <body>
   <nav class="top-nav">
+    <a href="{{ url_for('entry_view', date_str=today.isoformat()) }}">Entry</a>
     <a href="{{ url_for('day_view', date_str=today.isoformat()) }}">Day</a>
     <a href="{{ url_for('week_view', date_str=today.isoformat()) }}">Week</a>
     <a href="{{ url_for('month_view', year=today.year, month=today.month) }}">Month</a>

@@ -7,13 +7,30 @@ from activity_tracker.models import Entry
 DAY = datetime.date(2026, 7, 17)  # a Friday
 
 
-def test_day_view_renders_activities(client, seed_categories):
-    response = client.get(f"/day/{DAY.isoformat()}")
+def test_entry_view_renders_activities(client, seed_categories):
+    response = client.get(f"/entry/{DAY.isoformat()}")
 
     assert response.status_code == 200
     assert b"Morning Routine" in response.data
     assert b"Walked the Dog" in response.data
     assert b"Total: 0" in response.data
+
+
+def test_entry_view_bad_date_is_404(client, seed_categories):
+    response = client.get("/entry/not-a-date")
+
+    assert response.status_code == 404
+
+
+def test_day_view_renders_calendar_bars(client, seed_categories):
+    response = client.get(f"/day/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"Home" in response.data
+    assert b"Exercise" in response.data
+    assert b"Total: 0" in response.data
+    # entry_view has the checkboxes; day_view should not.
+    assert b"checkbox" not in response.data
 
 
 def test_day_view_bad_date_is_404(client, seed_categories):
@@ -24,7 +41,7 @@ def test_day_view_bad_date_is_404(client, seed_categories):
 
 def test_toggle_activity_creates_and_removes_entry(client, engine, seed_categories):
     activity_id = seed_categories["home"].activities[0].id
-    toggle_url = f"/day/{DAY.isoformat()}/activities/{activity_id}/toggle"
+    toggle_url = f"/entry/{DAY.isoformat()}/activities/{activity_id}/toggle"
     session_factory = make_session_factory(engine)
 
     response = client.post(toggle_url)
@@ -41,7 +58,7 @@ def test_toggle_activity_creates_and_removes_entry(client, engine, seed_categori
 
 
 def test_toggle_unknown_activity_is_404(client, seed_categories):
-    response = client.post(f"/day/{DAY.isoformat()}/activities/9999/toggle")
+    response = client.post(f"/entry/{DAY.isoformat()}/activities/9999/toggle")
 
     assert response.status_code == 404
 

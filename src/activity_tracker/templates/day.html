@@ -1,10 +1,29 @@
 {% extends "base.html" %}
-{% block title %}{{ day.isoformat() }} — Activity Tracker{% endblock %}
+{% block title %}{{ day.strftime('%A, %B %-d, %Y') }} — Activity Tracker{% endblock %}
 {% block content %}
 <div class="day-nav">
   <a href="{{ url_for('day_view', date_str=prev_day.isoformat()) }}">&laquo; Prev</a>
   <h1>{{ day.strftime('%A, %B %-d, %Y') }}</h1>
   <a href="{{ url_for('day_view', date_str=next_day.isoformat()) }}">Next &raquo;</a>
 </div>
-{% include "_day_activities.html" %}
+
+<div class="single-day-bars" title="Total: {{ summary.total_score }}">
+  {% for cs in summary.categories %}
+  <div class="bar-column">
+    <span class="bar" style="height: {{ (cs.score / max_category_score * 100) | round(0, 'floor') }}%; background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>
+    <span class="bar-label">{{ cs.name }}</span>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="rollup">
+  <strong>Total: {{ summary.total_score }}</strong>
+  <ul class="rollup-categories">
+    {% for cs in summary.categories %}
+    <li><span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{{ cs.name }}: {{ cs.score }}</li>
+    {% endfor %}
+  </ul>
+</div>
+
+<p class="view-switch"><a href="{{ url_for('entry_view', date_str=day.isoformat()) }}">Check off activities for this day &raquo;</a></p>
 {% endblock %}

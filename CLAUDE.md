@@ -12,7 +12,7 @@ A testable local interface is working: day/week/month calendar views with an HTM
 - `uv run alembic upgrade head` — create/update `instance/activity_tracker.db` (runs schema + seed migrations)
 - `uv run alembic downgrade -1` — roll back one migration
 - `uv run pytest` — run the test suite (uses a temp-file SQLite DB per test, no need to run migrations first)
-- `uv run flask --app src/activity_tracker/app run` — run the dev server, then visit `localhost:5000/` (redirects to today's day view)
+- `uv run flask --app src/activity_tracker/app run` — run the dev server, then visit `localhost:5000/` (redirects to today's entry view)
 - `uv run gunicorn activity_tracker.wsgi:app` — run via Gunicorn (matches production entrypoint)
 
 ## What this project is
@@ -30,7 +30,9 @@ A self-hosted activity tracker: users check off daily activities across categori
 - **Container registry**: Forgejo will host the Docker image once containerization work begins (not yet set up).
 - **Config**: Activities and their categories/scores should be admin-configurable, not hardcoded — see the seed categories below as the initial data, not a fixed schema.
 - **Calendar views**: Day, week, and month views are all grids of day cells (each showing that day's activity bars), with a separate roll-up summary shown underneath the view rather than inside each cell. Week view is always 7 days; `Config.WEEK_START` (0=Monday..6=Sunday, env var `WEEK_START`) controls where weeks/month grids start — currently a hardcoded setting, not yet user-editable in the UI. Month view shows one cell per day in that month, with leading blank cells to align to the week-start day.
-- **Routes** (`src/activity_tracker/app.py`): `/` redirects to today's day view; `/day/<date>` (checkbox interface, `_day_activities.html` partial swapped in via HTMX on `/day/<date>/activities/<id>/toggle`); `/week/<date>`; `/month/<year>/<month>`. Roll-up/bar math lives in `src/activity_tracker/rollups.py` (`get_day_summary`, `get_range_summaries`, `total_score`), shared by all three views.
+- **Entry view vs. day view**: two distinct single-day screens. `/entry/<date>` is the checkbox interface for logging activities (`_day_activities.html` partial, swapped in via HTMX on `/entry/<date>/activities/<id>/toggle`). `/day/<date>` is a read-only single-day calendar view (bars per category, like a zoomed-in week/month cell) — no checkboxes. Each links to the other. `/` redirects to today's entry view.
+- **Routes** (`src/activity_tracker/app.py`): `/entry/<date>`, `/day/<date>`, `/week/<date>`, `/month/<year>/<month>`. Roll-up/bar math lives in `src/activity_tracker/rollups.py` (`get_day_summary`, `get_range_summaries`, `total_score`), shared by all views.
+- **Category colors**: `CATEGORY_COLORS` in `app.py` assigns each category a distinct bar color (cycled by `Category.sort_order` index), injected into templates via a context processor as `category_colors`. Deliberately avoids yellow/red/green (warning-color associations) — currently blue/purple/teal/pink.
 
 ## Open design questions (from README TODO)
 

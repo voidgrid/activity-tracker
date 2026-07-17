@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ day.isoformat() }} — Activity Tracker{% endblock %}
+{% block content %}
+<div class="day-nav">
+  <a href="{{ url_for('entry_view', date_str=prev_day.isoformat()) }}">&laquo; Prev</a>
+  <h1>{{ day.strftime('%A, %B %-d, %Y') }}</h1>
+  <a href="{{ url_for('entry_view', date_str=next_day.isoformat()) }}">Next &raquo;</a>
+</div>
+<p class="view-switch"><a href="{{ url_for('day_view', date_str=day.isoformat()) }}">View this day on the calendar &raquo;</a></p>
+{% include "_day_activities.html" %}
+{% endblock %}
