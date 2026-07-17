@@ -69,8 +69,8 @@ def test_week_view_has_seven_day_cells(client, seed_categories):
     assert response.status_code == 200
     assert response.data.count(b'class="day-cell"') == 7
     assert b"Week total: 0" in response.data
-    assert b"rollup-bars" in response.data
-    assert response.data.count(b"bar-column") == 2  # one per seeded category
+    assert b"rollup-bars-horizontal" in response.data
+    assert response.data.count(b'class="hbar-row"') == 2  # one per seeded category
 
 
 def test_month_view_has_one_cell_per_day(client, seed_categories):
@@ -87,3 +87,71 @@ def test_month_view_bad_month_is_404(client, seed_categories):
     response = client.get(f"/month/{DAY.year}/13")
 
     assert response.status_code == 404
+
+
+def test_entry_view_lists_status_activities_without_score_suffix(
+    client, seed_categories, seed_status_category
+):
+    response = client.get(f"/entry/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"Wanted to go back to bed" in response.data
+    assert b"Did too much" in response.data
+    assert b"Did too much (0)" not in response.data
+    assert b"Wanted to go back to bed (0)" not in response.data
+
+
+def test_day_view_no_status_style_when_nothing_checked(
+    client, seed_categories, seed_status_category
+):
+    response = client.get(f"/day/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b'<div class="day-status-panel">' in response.data
+
+
+def test_day_view_status_background_single_color(client, seed_categories, seed_status_category):
+    bed = seed_status_category.activities[0]
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get(f"/day/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"background: #80ffd9; color: #1a1a1a;" in response.data
+
+
+def test_day_view_status_background_gradient_when_both_checked(
+    client, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+    client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
+
+    response = client.get(f"/day/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"linear-gradient(135deg, #80ffd9, #ba6ffc)" in response.data
+
+
+def test_week_view_day_cell_shows_status_background(
+    client, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get(f"/week/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"background: #80ffd9; color: #1a1a1a;" in response.data
+
+
+def test_status_activities_never_appear_as_rollup_bars(
+    client, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get(f"/week/{DAY.isoformat()}")
+
+    assert response.status_code == 200
+    assert b"Status" not in response.data

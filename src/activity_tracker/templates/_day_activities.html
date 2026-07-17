@@ -1,7 +1,7 @@
 <div id="day-activities">
   {% for category in categories %}
   <section class="category">
-    <h2><span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{{ category.name }}</h2>
+    <h2>{% if not category.is_status %}<span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{% endif %}{{ category.name }}</h2>
     <ul class="activity-list">
       {% for activity in category.activities if activity.is_active %}
       <li>
@@ -13,7 +13,7 @@
             hx-target="#day-activities"
             hx-swap="outerHTML"
           >
-          {{ activity.name }} <span class="score">({{ activity.score }})</span>
+          {{ activity.name }}{% if not category.is_status %} <span class="score">({{ activity.score }})</span>{% endif %}
         </label>
       </li>
       {% endfor %}

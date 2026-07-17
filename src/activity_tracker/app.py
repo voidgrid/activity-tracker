@@ -10,7 +10,9 @@ from activity_tracker.rollups import (
     CategoryScore,
     DaySummary,
     aggregate_categories,
+    get_day_status_colors,
     get_day_summary,
+    get_range_status_colors,
     get_range_summaries,
     total_score,
 )
@@ -42,6 +44,14 @@ def max_category_score(summaries: list[DaySummary]) -> int:
 def max_score(category_scores: list[CategoryScore]) -> int:
     scores = [cs.score for cs in category_scores]
     return max(scores) if scores and max(scores) > 0 else 1
+
+
+def status_background(colors: list[str]) -> str | None:
+    if not colors:
+        return None
+    if len(colors) == 1:
+        return colors[0]
+    return f"linear-gradient(135deg, {', '.join(colors)})"
 
 
 def create_app(config: type[Config] = Config) -> Flask:
@@ -98,12 +108,14 @@ def create_app(config: type[Config] = Config) -> Flask:
             "day": day,
             "summary": summary,
             "max_category_score": max_category_score([summary]),
+            "status_style": status_background(get_day_status_colors(session, day)),
         }
 
     def build_week_block(session, anchor: datetime.date) -> dict:
         start, end = week_bounds(anchor)
         summaries = get_range_summaries(session, start, end)
         rollup_categories = aggregate_categories(summaries)
+        status_colors = get_range_status_colors(session, start, end)
         return {
             "start": start,
             "end": end,
@@ -112,6 +124,9 @@ def create_app(config: type[Config] = Config) -> Flask:
             "max_category_score": max_category_score(summaries),
             "rollup_categories": rollup_categories,
             "rollup_max_score": max_score(rollup_categories),
+            "status_styles": {
+                day: status_background(colors) for day, colors in status_colors.items()
+            },
         }
 
     def build_month_block(session, year: int, month: int) -> dict:
@@ -119,6 +134,7 @@ def create_app(config: type[Config] = Config) -> Flask:
         end = datetime.date(year, month, calendar.monthrange(year, month)[1])
         summaries = get_range_summaries(session, start, end)
         rollup_categories = aggregate_categories(summaries)
+        status_colors = get_range_status_colors(session, start, end)
         return {
             "start": start,
             "end": end,
@@ -128,6 +144,9 @@ def create_app(config: type[Config] = Config) -> Flask:
             "max_category_score": max_category_score(summaries),
             "rollup_categories": rollup_categories,
             "rollup_max_score": max_score(rollup_categories),
+            "status_styles": {
+                day: status_background(colors) for day, colors in status_colors.items()
+            },
         }
 
     def parse_view_month(value: str | None) -> tuple[int, int]:

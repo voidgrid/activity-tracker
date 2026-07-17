@@ -48,3 +48,22 @@ def seed_categories(db_session):
     db_session.add_all([home, exercise])
     db_session.commit()
     return {"home": home, "exercise": exercise}
+
+
+@pytest.fixture
+def seed_status_category(db_session):
+    status = Category(name="Status", sort_order=2, is_status=True)
+    status.activities.append(
+        Activity(
+            name="Wanted to go back to bed",
+            score=0,
+            sort_order=0,
+            status_color="#80ffd9",
+        )
+    )
+    status.activities.append(
+        Activity(name="Did too much", score=0, sort_order=1, status_color="#ba6ffc")
+    )
+    db_session.add(status)
+    db_session.commit()
+    return status

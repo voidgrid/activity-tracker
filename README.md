@@ -17,11 +17,15 @@ Server-rendered HTML (no separate JSON/REST API — this is a single personal-us
 
 ### Calendar Views
 
-Every calendar view (day, week, month) is a set of day cells, each showing that day's activity bars, with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell. Each category gets its own distinct bar color, chosen to stay away from yellow, red, and green so they don't read as warning colors.
+Every calendar view (day, week, month) is a set of day cells, each showing that day's activity bars (vertical), with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell — the week/month roll-up is drawn as thin horizontal bars, deliberately different-looking from the vertical bars used everywhere else. Each category gets its own distinct bar color, chosen to stay away from yellow, red, and green so they don't read as warning colors.
 
 - **Day view**: a single day, shown the same way a day cell would be (bars per category + roll-up) — the calendar-style zoomed-in view of one day. Distinct from the entry view below.
 - **Week view**: seven days. Add an option to choose whether the week starts on Sunday or Monday.
 - **Month view**: however many days are in the month, shown as individual day cells, with a roll-up at the bottom of the view.
+
+### Status Categories
+
+A different kind of category from the scored ones above: its activities have no score and never appear in any bar or roll-up. Instead, checking one tints that day's background (day cells and the single-day view) — checking more than one on the same day blends them into a gradient. Seeded: "Wanted to go back to bed" (`#80ffd9`) and "Did too much" (`#ba6ffc`) — yellow/red/green would still be fine here despite the "avoid yellow/red/green" rule for category bars above, since a background tint is a different visual language and doesn't read as a warning.
 
 ### Entry View
 
@@ -59,3 +63,7 @@ Select multiple periods of the same type (days, weeks, or months — no mixing g
 - Short Trip (Church or Appointment): Score 1
 - Medium Trip (Mall or Errands): Score 2
 - Long Trip (All Day): Score 3
+
+### Status (status category — see Status Categories above, no scores)
+- Wanted to go back to bed: `#80ffd9`
+- Did too much: `#ba6ffc`

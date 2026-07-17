@@ -122,6 +122,11 @@ main {
 
 /* Single-day calendar view */
 
+.day-status-panel {
+  border-radius: 0.5rem;
+  padding: 0.25rem;
+}
+
 .single-day-bars {
   display: flex;
   align-items: flex-end;
@@ -154,9 +159,54 @@ main {
   opacity: 0.8;
 }
 
-.rollup-bars {
-  height: 6rem;
+/* Horizontal roll-up bars (week/month totals) — deliberately distinct from
+   the vertical bars used everywhere else. */
+
+.rollup-bars-horizontal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
   margin-top: 0.5rem;
+}
+
+.hbar-row {
+  display: grid;
+  grid-template-columns: 7rem 1fr 2rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85em;
+}
+
+.hbar-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hbar-track {
+  background: var(--bar-bg);
+  border-radius: 999px;
+  height: 0.5rem;
+  overflow: hidden;
+}
+
+.hbar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  min-width: 2px;
+}
+
+.hbar-value {
+  text-align: right;
+  opacity: 0.7;
+}
+
+@media (max-width: 30rem) {
+  .hbar-row {
+    grid-template-columns: 5rem 1fr 1.5rem;
+    font-size: 0.8em;
+  }
 }
 
 /* Week / month grids */

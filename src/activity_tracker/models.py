@@ -16,6 +16,7 @@ class Category(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
     sort_order: Mapped[int] = mapped_column(default=0)
+    is_status: Mapped[bool] = mapped_column(default=False)
 
     activities: Mapped[list["Activity"]] = relationship(back_populates="category")
 
@@ -29,6 +30,7 @@ class Activity(Base):
     score: Mapped[int]
     sort_order: Mapped[int] = mapped_column(default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
+    status_color: Mapped[str | None] = mapped_column(default=None)
 
     category: Mapped[Category] = relationship(back_populates="activities")
     entries: Mapped[list["Entry"]] = relationship(back_populates="activity")
