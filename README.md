@@ -7,13 +7,30 @@ The goal is to design a basic activity tracker that tracks three categories of a
 
 This should be a docker first application written in Python using Gnuicorn to serve the web site. OIDC should be the authenrication method from the state. Security is important and nothing should be exposed that would allow a bad actor to use the site. 
 
+### Database
+
+SQLite is the chosen database. It fits the workload well: an embedded database taking frequent small writes (checkbox events) from a Python/Gunicorn web app, with mature concurrency support via WAL mode and no extra infrastructure to run in Docker. Revisit this choice and switch to DuckDB if the app grows heavy analytical/aggregation query needs (e.g. large historical rollups, ad hoc analysis across years of data) that outgrow SQLite's OLTP-oriented design — DuckDB's columnar/OLAP engine would be the better fit at that point.
+
+### Web Stack
+
+Server-rendered HTML (no separate JSON/REST API — this is a single personal-use app with no external consumers) using HTMX for partial-page interactivity (e.g. checking off activities, switching calendar views) without full page reloads.
+
+### Calendar Views
+
+Every view (day, week, month) is a set of day cells, each showing that day's activity bars, with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell.
+
+- **Day view**: a single day.
+- **Week view**: seven days. Add an option to choose whether the week starts on Sunday or Monday.
+- **Month view**: however many days are in the month, shown as individual day cells, with a roll-up at the bottom of the view.
+
 ## TODO
 
-[ ] Choose DB
-[ ] Define categories
-[ ] Define activities
+[x] Choose DB (SQLite)
+[x] Define categories (see Categories and Activities section)
+[x] Define activities (see Categories and Activities section)
 [ ] Design interface
 [ ] OIDC Intergration
+[ ] Compare days, weeks, and months against each other based on their roll-ups
 
 ## Categories and Activities
 
