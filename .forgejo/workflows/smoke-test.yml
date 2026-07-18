@@ -8,5 +8,5 @@ jobs:
   hello:
     runs-on: docker
     steps:
-      - name: Assert git is present
-        run: which git
+      - name: Assert HTTPS reachability to git.willkill.us
+        run: curl -fsSI https://git.willkill.us/
