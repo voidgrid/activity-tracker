@@ -1,3 +1,9 @@
+# For local build/run/testing of the image. `instance_data` holds the real
+# SQLite database — it survives `docker compose down`, rebuilds, and image
+# upgrades (Alembic migrations are additive, never destructive). It is
+# ONLY destroyed by an explicit `docker compose down -v` or `docker volume
+# rm activity-tracker_instance_data` — never run either of those against
+# real (non-test) data.
 services:
   app:
     build: .

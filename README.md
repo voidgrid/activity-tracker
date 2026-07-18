@@ -9,7 +9,7 @@ This should be a docker first application written in Python using Gnuicorn to se
 
 ### Containerization
 
-`Dockerfile` builds the app on `python:3.12-slim` via `uv`, running `gunicorn` on port 8000; `docker-entrypoint.sh` runs migrations (`alembic upgrade head`) automatically before the server starts. `docker-compose.yml` is for building/running the container locally (a named volume persists the SQLite instance directory across restarts) — actual deployment (the running host, Traefik middleware, the Forgejo registry) is handled from a separate Claude project, not tracked in this repo.
+`Dockerfile` builds the app on `python:3.12-slim` via `uv`, running `gunicorn` on port 8000; `docker-entrypoint.sh` runs migrations (`alembic upgrade head`) automatically before the server starts. `docker-compose.yml` is for building/running the container locally (a named volume persists the SQLite instance directory across restarts). A Forgejo Actions workflow (`.forgejo/workflows/docker-publish.yml`) builds and pushes the image to this repo's Forgejo container registry on every push to `main` — dev and CI/image-publishing live in this repo; actually running/deploying that image (the host, Traefik middleware) is handled from a separate Claude project.
 
 ### Database
 

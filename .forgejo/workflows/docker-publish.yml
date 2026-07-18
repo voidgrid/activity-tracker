@@ -1,0 +1,27 @@
+name: Build and publish Docker image
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-push:
+    runs-on: docker
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to the Forgejo container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
+
+      - name: Build image
+        run: |
+          docker build \
+            -t git.willkill.us/${{ github.repository }}:latest \
+            -t git.willkill.us/${{ github.repository }}:${{ github.sha }} \
+            .
+
+      - name: Push image
+        run: |
+          docker push git.willkill.us/${{ github.repository }}:latest
+          docker push git.willkill.us/${{ github.repository }}:${{ github.sha }}
