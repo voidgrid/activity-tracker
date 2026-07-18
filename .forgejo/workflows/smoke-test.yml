@@ -8,10 +8,5 @@ jobs:
   hello:
     runs-on: docker
     steps:
-      - run: echo "hello world"
-      - name: Check environment
-        run: |
-          echo "whoami: $(whoami)"
-          which git || echo "NO GIT"
-          which docker || echo "NO DOCKER"
-          cat /etc/os-release || true
+      - name: Assert git is present
+        run: which git
