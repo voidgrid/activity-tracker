@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - instance_data:/app/instance
+    environment:
+      WEEK_START: "0"
+
+volumes:
+  instance_data:

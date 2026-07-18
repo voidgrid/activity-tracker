@@ -7,6 +7,10 @@ The goal is to design a basic activity tracker that tracks three categories of a
 
 This should be a docker first application written in Python using Gnuicorn to serve the web site. This is a single-user app with no login/auth code inside the application itself — access is restricted externally via Traefik middleware in front of the container. Security is important and nothing should be exposed that would allow a bad actor to use the site.
 
+### Containerization
+
+`Dockerfile` builds the app on `python:3.12-slim` via `uv`, running `gunicorn` on port 8000; `docker-entrypoint.sh` runs migrations (`alembic upgrade head`) automatically before the server starts. `docker-compose.yml` is for building/running the container locally (a named volume persists the SQLite instance directory across restarts) — actual deployment (the running host, Traefik middleware, the Forgejo registry) is handled from a separate Claude project, not tracked in this repo.
+
 ### Database
 
 SQLite is the chosen database. It fits the workload well: an embedded database taking frequent small writes (checkbox events) from a Python/Gunicorn web app, with mature concurrency support via WAL mode and no extra infrastructure to run in Docker. Revisit this choice and switch to DuckDB if the app grows heavy analytical/aggregation query needs (e.g. large historical rollups, ad hoc analysis across years of data) that outgrow SQLite's OLTP-oriented design — DuckDB's columnar/OLAP engine would be the better fit at that point.
@@ -35,6 +39,10 @@ Separate from the calendar day view: the screen used to actually check off activ
 
 Select multiple periods of the same type (days, weeks, or months — no mixing granularities) and see them stacked vertically for a quick visual comparison. Days show the existing single-day calendar bars (no roll-up math, just the visuals); weeks and months show their existing grid + roll-up bar chart, one per selected period.
 
+### Insights
+
+A simple, fixed pattern check (not a general-purpose analysis tool): how often "Did too much" is followed by "Wanted to go back to bed" the next day, plus the days that broke the pattern in either direction.
+
 ## TODO
 
 [x] Choose DB (SQLite)
@@ -43,6 +51,7 @@ Select multiple periods of the same type (days, weeks, or months — no mixing g
 [ ] Design interface
 [x] Compare days, weeks, and months against each other based on their roll-ups
 [dropped] OIDC Integration — this is a single-user app; access is instead restricted externally via Traefik middleware (see below)
+[x] Docker containerization (Dockerfile, docker-compose.yml for local build/run — see Containerization above)
 [ ] Traefik middleware access control (added at deployment time, not in-app)
 
 ## Categories and Activities
