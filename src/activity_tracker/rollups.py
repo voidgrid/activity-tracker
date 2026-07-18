@@ -126,6 +126,70 @@ def get_day_status_colors(session: Session, day: datetime.date) -> list[str]:
     return get_range_status_colors(session, day, day).get(day, [])
 
 
+@dataclass
+class PatternMatch:
+    first_day: datetime.date
+    second_day: datetime.date
+
+
+@dataclass
+class PatternResult:
+    first_name: str
+    second_name: str
+    total_first_days: int
+    matches: list[PatternMatch]
+    # first_name checked with no second_name the next day.
+    unmatched_first_days: list[datetime.date]
+    # second_name checked with no first_name the day before.
+    unmatched_second_days: list[datetime.date]
+
+    @property
+    def match_count(self) -> int:
+        return len(self.matches)
+
+
+def find_day_after_pattern(
+    session: Session, first_activity_name: str, second_activity_name: str
+) -> PatternResult:
+    """Of every day `first_activity_name` was checked, how many times was
+    `second_activity_name` checked the very next day — plus the days that
+    broke the pattern in either direction."""
+    first_activity = session.scalar(select(Activity).where(Activity.name == first_activity_name))
+    second_activity = session.scalar(
+        select(Activity).where(Activity.name == second_activity_name)
+    )
+    if first_activity is None or second_activity is None:
+        return PatternResult(first_activity_name, second_activity_name, 0, [], [], [])
+
+    first_days = set(
+        session.scalars(select(Entry.entry_date).where(Entry.activity_id == first_activity.id))
+    )
+    second_days = set(
+        session.scalars(select(Entry.entry_date).where(Entry.activity_id == second_activity.id))
+    )
+
+    matches = []
+    unmatched_first_days = []
+    for day in sorted(first_days):
+        next_day = day + datetime.timedelta(days=1)
+        if next_day in second_days:
+            matches.append(PatternMatch(first_day=day, second_day=next_day))
+        else:
+            unmatched_first_days.append(day)
+
+    matched_second_days = {m.second_day for m in matches}
+    unmatched_second_days = sorted(second_days - matched_second_days)
+
+    return PatternResult(
+        first_name=first_activity_name,
+        second_name=second_activity_name,
+        total_first_days=len(first_days),
+        matches=matches,
+        unmatched_first_days=unmatched_first_days,
+        unmatched_second_days=unmatched_second_days,
+    )
+
+
 def aggregate_categories(summaries: list[DaySummary]) -> list[CategoryScore]:
     """Per-category totals summed across every day in summaries, in category order."""
     if not summaries:

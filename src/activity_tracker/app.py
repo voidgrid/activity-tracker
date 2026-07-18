@@ -10,6 +10,7 @@ from activity_tracker.rollups import (
     CategoryScore,
     DaySummary,
     aggregate_categories,
+    find_day_after_pattern,
     get_day_status_colors,
     get_day_summary,
     get_range_status_colors,
@@ -20,6 +21,11 @@ from activity_tracker.rollups import (
 # Distinct per-category colors for calendar bars. Deliberately avoids
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
+
+# Fixed day-after pattern shown on /insights — kept simple (one hardcoded
+# pair, no generalized lag/activity picker) per the initial ask.
+INSIGHT_FIRST_ACTIVITY = "Did too much"
+INSIGHT_SECOND_ACTIVITY = "Wanted to go back to bed"
 
 # Comparison view config, keyed by period.
 COMPARE_PARTIALS = {"day": "_day_block.html", "week": "_week_block.html", "month": "_month_block.html"}
@@ -244,6 +250,7 @@ def create_app(config: type[Config] = Config) -> Flask:
             data=build_day_block(session, day),
             prev_day=day - datetime.timedelta(days=1),
             next_day=day + datetime.timedelta(days=1),
+            **entry_context(day),
         )
 
     @app.get("/entry/<date_str>")
@@ -384,5 +391,11 @@ def create_app(config: type[Config] = Config) -> Flask:
             picker=picker,
             blocks=blocks,
         )
+
+    @app.get("/insights")
+    def insights_view():
+        session = get_session()
+        pattern = find_day_after_pattern(session, INSIGHT_FIRST_ACTIVITY, INSIGHT_SECOND_ACTIVITY)
+        return render_template("insights.html", pattern=pattern)
 
     return app

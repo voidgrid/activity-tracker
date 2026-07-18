@@ -75,6 +75,11 @@ main {
   gap: 0.35rem;
 }
 
+.day-activities-heading {
+  font-size: 1rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
 .view-switch {
   margin-top: 1rem;
 }
@@ -347,5 +352,38 @@ main {
 
 .compare-block h2 a {
   color: inherit;
+  text-decoration: none;
+}
+
+/* Insights */
+
+.insight-card {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+
+.insight-card:first-of-type {
+  margin-top: 0;
+}
+
+.insight-card h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.insight-dates {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9em;
+}
+
+.insight-dates a {
+  color: var(--accent);
   text-decoration: none;
 }

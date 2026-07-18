@@ -22,15 +22,16 @@ def test_entry_view_bad_date_is_404(client, seed_categories):
     assert response.status_code == 404
 
 
-def test_day_view_renders_calendar_bars(client, seed_categories):
+def test_day_view_renders_calendar_bars_and_entry_checklist(client, seed_categories):
     response = client.get(f"/day/{DAY.isoformat()}")
 
     assert response.status_code == 200
     assert b"Home" in response.data
     assert b"Exercise" in response.data
     assert b"Total: 0" in response.data
-    # entry_view has the checkboxes; day_view should not.
-    assert b"checkbox" not in response.data
+    # the day view now also shows the entry checklist below the calendar bars
+    assert b"Morning Routine" in response.data
+    assert b'type="checkbox"' in response.data
 
 
 def test_day_view_bad_date_is_404(client, seed_categories):
@@ -155,3 +156,36 @@ def test_status_activities_never_appear_as_rollup_bars(
 
     assert response.status_code == 200
     assert b"Status" not in response.data
+
+
+def test_insights_view_no_data(client, seed_categories, seed_status_category):
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"No" in response.data
+
+
+def test_insights_view_shows_pattern_match(client, seed_categories, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    next_day = DAY + datetime.timedelta(days=1)
+    client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
+    client.post(f"/entry/{next_day.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"1 of 1 times" in response.data
+
+
+def test_insights_view_shows_pattern_breaks(client, seed_categories, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    lone_bed_day = DAY + datetime.timedelta(days=10)
+    # did_too_much with no follow-up, and bed with no preceding did_too_much
+    client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
+    client.post(f"/entry/{lone_bed_day.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"without a follow-up" in response.data
+    assert b"without a preceding" in response.data

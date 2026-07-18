@@ -7,5 +7,7 @@
   <a href="{{ url_for('day_view', date_str=next_day.isoformat()) }}">Next &raquo;</a>
 </div>
 {% include "_day_block.html" %}
-<p class="view-switch"><a href="{{ url_for('entry_view', date_str=data.day.isoformat()) }}">Check off activities for this day &raquo;</a></p>
+<h2 class="day-activities-heading">Activities</h2>
+{% include "_day_activities.html" %}
+<p class="view-switch"><a href="{{ url_for('entry_view', date_str=data.day.isoformat()) }}">Open the entry screen &raquo;</a></p>
 {% endblock %}
