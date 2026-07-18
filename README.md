@@ -19,6 +19,8 @@ SQLite is the chosen database. It fits the workload well: an embedded database t
 
 Server-rendered HTML (no separate JSON/REST API — this is a single personal-use app with no external consumers) using HTMX for partial-page interactivity (e.g. checking off activities, switching calendar views) without full page reloads.
 
+Installable as a PWA on Android (manifest + icons + a minimal service worker just for install eligibility, no offline support for the dynamic pages) — no separate app-store build.
+
 ### Calendar Views
 
 Every calendar view (day, week, month) is a set of day cells, each showing that day's activity bars (vertical), with a roll-up summary shown separately (e.g. underneath the view) rather than baked into each cell — the week/month roll-up is drawn as thin horizontal bars, deliberately different-looking from the vertical bars used everywhere else. Each category gets its own distinct bar color, chosen to stay away from yellow, red, and green so they don't read as warning colors.

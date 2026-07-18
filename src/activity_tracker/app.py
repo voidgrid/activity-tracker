@@ -237,6 +237,13 @@ def create_app(config: type[Config] = Config) -> Flask:
             pass
         return {"status": "ok"}
 
+    @app.get("/service-worker.js")
+    def service_worker():
+        # Served at the root path (not /static/...) so its default scope is
+        # "/" — a service worker's max scope is the directory it's served
+        # from, and the app's manifest start_url/scope is "/".
+        return app.send_static_file("service-worker.js")
+
     @app.get("/")
     def index():
         return redirect(url_for("entry_view", date_str=datetime.date.today().isoformat()))
