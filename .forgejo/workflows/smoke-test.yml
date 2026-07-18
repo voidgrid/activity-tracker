@@ -9,5 +9,9 @@ jobs:
     runs-on: docker
     steps:
       - run: echo "hello world"
-      - name: Simple clone
-        run: git clone https://git.willkill.us/wintermute/activity-tracker.git checkout-test
+      - name: Check environment
+        run: |
+          echo "whoami: $(whoami)"
+          which git || echo "NO GIT"
+          which docker || echo "NO DOCKER"
+          cat /etc/os-release || true
