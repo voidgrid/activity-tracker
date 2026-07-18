@@ -12,9 +12,12 @@ jobs:
         # No marketplace action dependency (actions/checkout requires
         # fetching from github.com, which self-hosted runners often can't
         # reach) — a plain git clone works with zero external dependencies.
+        # This repo is private, so the clone must be authenticated (an
+        # anonymous clone 401s instantly) — secrets.GITHUB_TOKEN is the
+        # runner-provided per-job token, works here same as for registry auth.
         run: |
           git clone --depth 1 --branch "${{ github.ref_name }}" \
-            "https://git.willkill.us/${{ github.repository }}.git" .
+            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@git.willkill.us/${{ github.repository }}.git" .
 
       - name: Log in to the Forgejo container registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
