@@ -8,11 +8,5 @@ jobs:
   hello:
     runs-on: docker
     steps:
-      - name: Authenticated clone
-        run: |
-          git clone --depth 1 \
-            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@git.willkill.us/${{ github.repository }}.git" \
-            checkout-test
-
-      - name: Registry login
+      - name: Registry login only
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
