@@ -1,0 +1,11 @@
+name: CI Smoke Test
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  hello:
+    runs-on: docker
+    steps:
+      - run: echo "hello world"
