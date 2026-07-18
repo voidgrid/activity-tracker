@@ -9,3 +9,7 @@ jobs:
     runs-on: docker
     steps:
       - run: echo "hello world"
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" \
+            "https://git.willkill.us/${{ github.repository }}.git" checkout-test
