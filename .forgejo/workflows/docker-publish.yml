@@ -20,7 +20,11 @@ jobs:
             "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@git.willkill.us/${{ github.repository }}.git" .
 
       - name: Log in to the Forgejo container registry
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
+        # The runner-provided secrets.GITHUB_TOKEN can authenticate but
+        # lacks package-write permission (push failed with "unauthorized:
+        # reqPackageAccess") — REGISTRY_TOKEN is a personal access token
+        # with package write scope, stored as a repo Actions secret.
+        run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
 
       - name: Build image
         run: |
