@@ -8,5 +8,5 @@ jobs:
   hello:
     runs-on: docker
     steps:
-      - name: Registry login only
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
+      - name: Assert docker is usable
+        run: docker version
