@@ -9,7 +9,7 @@ This should be a docker first application written in Python using Gnuicorn to se
 
 ### Containerization
 
-`Dockerfile` builds the app on `python:3.12-slim` via `uv`, running `gunicorn` on port 8000; `docker-entrypoint.sh` runs migrations (`alembic upgrade head`) automatically before the server starts. `docker-compose.yml` is for building/running the container locally (a named volume persists the SQLite instance directory across restarts). No CI/registry pipeline — dev happens in this repo, and the deploy host (a separate Claude project) pulls this repo directly and builds/runs the image itself, the same pattern used for this user's other self-hosted apps. Rebuilds stay cheap because the Dockerfile installs dependencies in a layer before the app code is copied in, so Docker's build cache skips reinstalling deps on a code-only change.
+`Dockerfile` builds the app on `python:3.12-slim` via `uv`, running `gunicorn` on port 8000; `docker-entrypoint.sh` runs migrations (`alembic upgrade head`) automatically before the server starts. `docker-compose.yml` is for building/running the container locally (a named volume persists the SQLite instance directory across restarts). A Forgejo Actions workflow (`.forgejo/workflows/docker-publish.yml`) builds and pushes the image to this repo's Forgejo container registry on every push to `main` — dev and CI/image-publishing live in this repo; actually running/deploying that image (the host, Traefik middleware) is handled from a separate Claude project.
 
 ### Database
 

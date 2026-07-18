@@ -1,0 +1,32 @@
+name: Build and publish Docker image
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-push:
+    runs-on: docker
+    steps:
+      - name: Checkout
+        # No marketplace action dependency (actions/checkout requires
+        # fetching from github.com, which self-hosted runners often can't
+        # reach) — a plain git clone works with zero external dependencies.
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" \
+            "https://git.willkill.us/${{ github.repository }}.git" .
+
+      - name: Log in to the Forgejo container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login git.willkill.us -u "${{ github.actor }}" --password-stdin
+
+      - name: Build image
+        run: |
+          docker build \
+            -t git.willkill.us/${{ github.repository }}:latest \
+            -t git.willkill.us/${{ github.repository }}:${{ github.sha }} \
+            .
+
+      - name: Push image
+        run: |
+          docker push git.willkill.us/${{ github.repository }}:latest
+          docker push git.willkill.us/${{ github.repository }}:${{ github.sha }}
