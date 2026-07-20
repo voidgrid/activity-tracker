@@ -1,0 +1,44 @@
+<section class="insight-card">
+  <h2>{{ pattern.first_name }} &rarr; {{ pattern.second_name }} (next day)</h2>
+  {% if pattern.total_first_days == 0 %}
+  <p class="empty-state">No "{{ pattern.first_name }}" days recorded yet.</p>
+  {% else %}
+  <p>
+    {{ pattern.match_count }} of {{ pattern.total_first_days }} times "{{ pattern.first_name }}"
+    was checked, "{{ pattern.second_name }}" followed the next day.
+  </p>
+  {% if pattern.matches %}
+  <ul class="insight-dates">
+    {% for m in pattern.matches %}
+    <li>
+      <a href="{{ url_for('day_view', date_str=m.first_day.isoformat()) }}">{{ m.first_day.strftime('%b %-d, %Y') }}</a>
+      &rarr;
+      <a href="{{ url_for('day_view', date_str=m.second_day.isoformat()) }}">{{ m.second_day.strftime('%b %-d, %Y') }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if pattern.unmatched_first_days %}
+<section class="insight-card">
+  <h2>"{{ pattern.first_name }}" without a follow-up</h2>
+  <ul class="insight-dates">
+    {% for day in pattern.unmatched_first_days %}
+    <li><a href="{{ url_for('day_view', date_str=day.isoformat()) }}">{{ day.strftime('%b %-d, %Y') }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if pattern.unmatched_second_days %}
+<section class="insight-card">
+  <h2>"{{ pattern.second_name }}" without a preceding "{{ pattern.first_name }}"</h2>
+  <ul class="insight-dates">
+    {% for day in pattern.unmatched_second_days %}
+    <li><a href="{{ url_for('day_view', date_str=day.isoformat()) }}">{{ day.strftime('%b %-d, %Y') }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

@@ -22,10 +22,12 @@ from activity_tracker.rollups import (
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
-# Fixed day-after pattern shown on /insights — kept simple (one hardcoded
-# pair, no generalized lag/activity picker) per the initial ask.
-INSIGHT_FIRST_ACTIVITY = "Did too much"
-INSIGHT_SECOND_ACTIVITY = "Wanted to go back to bed"
+# Fixed day-after patterns shown on /insights — kept simple (hardcoded
+# pairs, no generalized lag/activity picker) per the initial ask.
+INSIGHT_PATTERNS = [
+    ("Did too much", "Wanted to go back to bed"),
+    ("Took Edible", "Headache"),
+]
 
 # Comparison view config, keyed by period.
 COMPARE_PARTIALS = {"day": "_day_block.html", "week": "_week_block.html", "month": "_month_block.html"}
@@ -402,7 +404,10 @@ def create_app(config: type[Config] = Config) -> Flask:
     @app.get("/insights")
     def insights_view():
         session = get_session()
-        pattern = find_day_after_pattern(session, INSIGHT_FIRST_ACTIVITY, INSIGHT_SECOND_ACTIVITY)
-        return render_template("insights.html", pattern=pattern)
+        patterns = [
+            find_day_after_pattern(session, first, second)
+            for first, second in INSIGHT_PATTERNS
+        ]
+        return render_template("insights.html", patterns=patterns)
 
     return app
