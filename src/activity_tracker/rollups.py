@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import datetime
 from dataclasses import dataclass
 
@@ -188,6 +189,114 @@ def find_day_after_pattern(
         unmatched_first_days=unmatched_first_days,
         unmatched_second_days=unmatched_second_days,
     )
+
+
+@dataclass
+class StreakResult:
+    activity_name: str
+    total_checked_days: int
+    last_checked: datetime.date
+    current_gap_days: int  # days since last_checked (0 if checked today)
+    longest_gap_days: int  # longest run of consecutive unchecked days, including the current one
+    current_run_days: int  # consecutive days checked, ending today (0 if not checked today)
+    longest_run_days: int  # longest run of consecutive days checked, ever
+
+
+def _streak_result(name: str, checked_days: list[datetime.date], today: datetime.date) -> StreakResult:
+    checked_set = set(checked_days)
+
+    longest_run = run = 1
+    for prev, cur in zip(checked_days, checked_days[1:]):
+        run = run + 1 if (cur - prev).days == 1 else 1
+        longest_run = max(longest_run, run)
+
+    current_run = 0
+    d = today
+    while d in checked_set:
+        current_run += 1
+        d -= datetime.timedelta(days=1)
+
+    last_checked = checked_days[-1]
+    current_gap = (today - last_checked).days
+
+    longest_gap = current_gap
+    for prev, cur in zip(checked_days, checked_days[1:]):
+        longest_gap = max(longest_gap, (cur - prev).days - 1)
+
+    return StreakResult(
+        activity_name=name,
+        total_checked_days=len(checked_days),
+        last_checked=last_checked,
+        current_gap_days=current_gap,
+        longest_gap_days=longest_gap,
+        current_run_days=current_run,
+        longest_run_days=longest_run,
+    )
+
+
+def get_status_streaks(
+    session: Session, today: datetime.date | None = None
+) -> list[StreakResult]:
+    """Current/longest consecutive-day streaks (checked and unchecked) for each
+    status activity that has at least one entry. Order matches category/activity
+    sort order."""
+    today = today or datetime.date.today()
+    results = []
+    for activity in _ordered_status_activities(session):
+        checked_days = sorted(
+            session.scalars(select(Entry.entry_date).where(Entry.activity_id == activity.id))
+        )
+        if checked_days:
+            results.append(_streak_result(activity.name, checked_days, today))
+    return results
+
+
+@dataclass
+class WeekdayCount:
+    label: str
+    count: int
+
+
+@dataclass
+class WeekdayFrequency:
+    activity_name: str
+    color: str | None
+    total: int
+    days: list[WeekdayCount]  # 7 entries, starting at week_start
+
+
+def get_status_weekday_frequency(
+    session: Session, week_start: int = 0
+) -> list[WeekdayFrequency]:
+    """How often each status activity has been checked on each day of the week,
+    ordered starting at week_start (0=Monday..6=Sunday, matches Config.WEEK_START).
+    Activities with no entries yet are omitted."""
+    results = []
+    for activity in _ordered_status_activities(session):
+        entry_days = session.scalars(
+            select(Entry.entry_date).where(Entry.activity_id == activity.id)
+        ).all()
+        if not entry_days:
+            continue
+        raw_counts = [0] * 7
+        for d in entry_days:
+            raw_counts[d.weekday()] += 1
+        ordered_days = [
+            WeekdayCount(
+                label=calendar.day_abbr[(week_start + i) % 7],
+                count=raw_counts[(week_start + i) % 7],
+            )
+            for i in range(7)
+        ]
+        results.append(
+            WeekdayFrequency(
+                activity_name=activity.name,
+                color=activity.status_color,
+                total=len(entry_days),
+                days=ordered_days,
+            )
+        )
+    return results
 
 
 def aggregate_categories(summaries: list[DaySummary]) -> list[CategoryScore]:

@@ -9,6 +9,8 @@ from activity_tracker.rollups import (
     get_day_summary,
     get_range_status_colors,
     get_range_summaries,
+    get_status_streaks,
+    get_status_weekday_frequency,
     total_score,
 )
 
@@ -180,3 +182,72 @@ def test_find_day_after_pattern_unknown_activity_name(db_session, seed_status_ca
     assert result.matches == []
     assert result.unmatched_first_days == []
     assert result.unmatched_second_days == []
+
+
+def test_get_status_streaks_no_entries(db_session, seed_status_category):
+    assert get_status_streaks(db_session) == []
+
+
+def test_get_status_streaks_computes_runs_and_gaps(db_session, seed_status_category):
+    _, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 1)),
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 2)),
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 3)),
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 10)),
+        ]
+    )
+    db_session.commit()
+
+    [result] = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+
+    assert result.activity_name == "Did too much"
+    assert result.total_checked_days == 4
+    assert result.last_checked == datetime.date(2026, 7, 10)
+    assert result.current_gap_days == 2
+    assert result.current_run_days == 0
+    assert result.longest_run_days == 3
+    assert result.longest_gap_days == 6
+
+
+def test_get_status_streaks_current_run_ending_today(db_session, seed_status_category):
+    _, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 11)),
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 12)),
+        ]
+    )
+    db_session.commit()
+
+    [result] = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+
+    assert result.current_gap_days == 0
+    assert result.current_run_days == 2
+
+
+def test_get_status_weekday_frequency_no_entries(db_session, seed_status_category):
+    assert get_status_weekday_frequency(db_session) == []
+
+
+def test_get_status_weekday_frequency_counts_by_weekday(db_session, seed_status_category):
+    _, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 1)),  # Wed
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 2)),  # Thu
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 3)),  # Fri
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 10)),  # Fri
+        ]
+    )
+    db_session.commit()
+
+    [result] = get_status_weekday_frequency(db_session, week_start=0)
+
+    assert result.activity_name == "Did too much"
+    assert result.color == "#ba6ffc"
+    assert result.total == 4
+    counts = {d.label: d.count for d in result.days}
+    assert counts == {"Mon": 0, "Tue": 0, "Wed": 1, "Thu": 1, "Fri": 2, "Sat": 0, "Sun": 0}
+    assert [d.label for d in result.days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]

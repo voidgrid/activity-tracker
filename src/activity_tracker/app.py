@@ -15,6 +15,8 @@ from activity_tracker.rollups import (
     get_day_summary,
     get_range_status_colors,
     get_range_summaries,
+    get_status_streaks,
+    get_status_weekday_frequency,
     total_score,
 )
 
@@ -409,6 +411,13 @@ def create_app(config: type[Config] = Config) -> Flask:
             find_day_after_pattern(session, first, second)
             for first, second in INSIGHT_PATTERNS
         ]
-        return render_template("insights.html", patterns=patterns)
+        streaks = get_status_streaks(session)
+        weekday_frequency = get_status_weekday_frequency(session, app.config["WEEK_START"])
+        return render_template(
+            "insights.html",
+            patterns=patterns,
+            streaks=streaks,
+            weekday_frequency=weekday_frequency,
+        )
 
     return app

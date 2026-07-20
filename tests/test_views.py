@@ -189,3 +189,17 @@ def test_insights_view_shows_pattern_breaks(client, seed_categories, seed_status
     assert response.status_code == 200
     assert b"without a follow-up" in response.data
     assert b"without a preceding" in response.data
+
+
+def test_insights_view_shows_streaks_and_weekday_frequency(
+    client, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"Streaks" in response.data
+    assert b"Day-of-week frequency" in response.data
+    assert b"Did too much" in response.data

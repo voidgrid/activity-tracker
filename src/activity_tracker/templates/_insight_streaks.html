@@ -1,0 +1,23 @@
+<section class="insight-card">
+  <h2>Streaks</h2>
+  {% if not streaks %}
+  <p class="empty-state">No status activity has been checked yet.</p>
+  {% else %}
+  <ul class="insight-dates">
+    {% for s in streaks %}
+    <li>
+      <strong>{{ s.activity_name }}</strong> —
+      {% if s.current_gap_days == 0 %}
+      checked today.
+      {% elif s.current_gap_days == 1 %}
+      last checked yesterday.
+      {% else %}
+      last checked {{ s.current_gap_days }} days ago ({{ s.last_checked.strftime('%b %-d, %Y') }}).
+      {% endif %}
+      Longest gap: {{ s.longest_gap_days }} day{{ "s" if s.longest_gap_days != 1 }}.
+      Longest streak: {{ s.longest_run_days }} day{{ "s" if s.longest_run_days != 1 }}.
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
