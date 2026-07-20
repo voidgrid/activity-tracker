@@ -27,6 +27,7 @@ CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 INSIGHT_PATTERNS = [
     ("Did too much", "Wanted to go back to bed"),
     ("Took Edible", "Headache"),
+    ("Did too much", "Headache"),
 ]
 
 # Comparison view config, keyed by period.
