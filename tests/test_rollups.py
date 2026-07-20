@@ -227,8 +227,14 @@ def test_get_status_streaks_current_run_ending_today(db_session, seed_status_cat
     assert result.current_run_days == 2
 
 
-def test_get_status_weekday_frequency_no_entries(db_session, seed_status_category):
-    assert get_status_weekday_frequency(db_session) == []
+def test_get_status_weekday_frequency_includes_activities_with_no_entries(
+    db_session, seed_status_category
+):
+    results = get_status_weekday_frequency(db_session)
+
+    assert [r.activity_name for r in results] == ["Wanted to go back to bed", "Did too much"]
+    assert all(r.total == 0 for r in results)
+    assert all(d.count == 0 for r in results for d in r.days)
 
 
 def test_get_status_weekday_frequency_counts_by_weekday(db_session, seed_status_category):
@@ -243,9 +249,9 @@ def test_get_status_weekday_frequency_counts_by_weekday(db_session, seed_status_
     )
     db_session.commit()
 
-    [result] = get_status_weekday_frequency(db_session, week_start=0)
+    results = get_status_weekday_frequency(db_session, week_start=0)
+    result = next(r for r in results if r.activity_name == "Did too much")
 
-    assert result.activity_name == "Did too much"
     assert result.color == "#ba6ffc"
     assert result.total == 4
     counts = {d.label: d.count for d in result.days}

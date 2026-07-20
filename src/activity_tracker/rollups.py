@@ -270,14 +270,12 @@ def get_status_weekday_frequency(
 ) -> list[WeekdayFrequency]:
     """How often each status activity has been checked on each day of the week,
     ordered starting at week_start (0=Monday..6=Sunday, matches Config.WEEK_START).
-    Activities with no entries yet are omitted."""
+    Every status activity is included, even ones with zero entries so far."""
     results = []
     for activity in _ordered_status_activities(session):
         entry_days = session.scalars(
             select(Entry.entry_date).where(Entry.activity_id == activity.id)
         ).all()
-        if not entry_days:
-            continue
         raw_counts = [0] * 7
         for d in entry_days:
             raw_counts[d.weekday()] += 1
