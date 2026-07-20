@@ -3,10 +3,10 @@
 {% block content %}
 <h1>Insights</h1>
 
-{% include "_insight_streaks.html" %}
-{% include "_insight_weekday.html" %}
-
 {% for pattern in patterns %}
 {% include "_insight_pattern.html" %}
 {% endfor %}
+
+{% include "_insight_streaks.html" %}
+{% include "_insight_weekday.html" %}
 {% endblock %}
