@@ -1,0 +1,28 @@
+<div id="activities-list">
+  {% for category in categories %}
+  <section class="category">
+    <h2><span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{{ category.name }}</h2>
+    <ul class="activity-list">
+      {% for activity in category.activities %}
+      <li class="activity-score-row{% if not activity.is_active %} activity-inactive{% endif %}">
+        <label>
+          {{ activity.name }}{% if not activity.is_active %} <span class="score">(retired)</span>{% endif %}
+        </label>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          class="score-input"
+          value="{{ activity.score }}"
+          name="score"
+          hx-post="{{ url_for('update_activity_score', activity_id=activity.id) }}"
+          hx-trigger="change"
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+        >
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>

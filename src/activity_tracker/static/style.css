@@ -108,6 +108,27 @@ main {
   font-size: 0.85em;
 }
 
+.activity-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.activity-inactive {
+  opacity: 0.6;
+}
+
+.score-input {
+  width: 3.5rem;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+  color: inherit;
+  background: light-dark(#fff, #222);
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+}
+
 .rollup {
   margin-top: 1rem;
   padding-top: 0.75rem;

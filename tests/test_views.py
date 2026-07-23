@@ -259,3 +259,56 @@ def test_insights_view_streaks_include_never_checked_activities(
 
     assert response.status_code == 200
     assert b"never checked" in response.data
+
+
+def test_activities_view_lists_scored_activities_only(
+    client, seed_categories, seed_status_category
+):
+    response = client.get("/activities")
+
+    assert response.status_code == 200
+    assert b"Morning Routine" in response.data
+    assert b"Walked the Dog" in response.data
+    assert b"Status" not in response.data
+    assert b"Wanted to go back to bed" not in response.data
+
+
+def test_update_activity_score_changes_score(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/score", data={"score": "5"})
+
+    assert response.status_code == 200
+    assert b'value="5"' in response.data
+
+
+def test_update_activity_score_applies_retroactively(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
+
+    client.post(f"/activities/{morning_routine.id}/score", data={"score": "7"})
+
+    response = client.get(f"/day/{DAY.isoformat()}")
+    assert b"Total: 7" in response.data
+
+
+def test_update_activity_score_rejects_negative(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/score", data={"score": "-1"})
+
+    assert response.status_code == 400
+
+
+def test_update_activity_score_rejects_non_numeric(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/score", data={"score": "abc"})
+
+    assert response.status_code == 400
+
+
+def test_update_activity_score_unknown_activity_is_404(client, seed_categories):
+    response = client.post("/activities/999/score", data={"score": "1"})
+
+    assert response.status_code == 404

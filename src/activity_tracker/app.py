@@ -403,6 +403,38 @@ def create_app(config: type[Config] = Config) -> Flask:
             blocks=blocks,
         )
 
+    def scored_categories(session) -> list[Category]:
+        return (
+            session.query(Category)
+            .filter(Category.is_status.is_(False))
+            .order_by(Category.sort_order)
+            .all()
+        )
+
+    @app.get("/activities")
+    def activities_view():
+        session = get_session()
+        return render_template("activities.html", categories=scored_categories(session))
+
+    @app.post("/activities/<int:activity_id>/score")
+    def update_activity_score(activity_id):
+        session = get_session()
+        activity = session.get(Activity, activity_id)
+        if activity is None:
+            abort(404)
+
+        try:
+            score = int(request.form["score"])
+        except (KeyError, ValueError):
+            abort(400)
+        if score < 0:
+            abort(400)
+
+        activity.score = score
+        session.commit()
+
+        return render_template("_activities_list.html", categories=scored_categories(session))
+
     @app.get("/insights")
     def insights_view():
         granularity = request.args.get("granularity", "day")

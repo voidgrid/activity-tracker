@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Activities — Activity Tracker{% endblock %}
+{% block content %}
+<h1>Activities</h1>
+<p class="empty-state">Editing a score here applies retroactively — every past day using this activity is rescored too.</p>
+{% include "_activities_list.html" %}
+{% endblock %}

@@ -25,6 +25,7 @@
     <a href="{{ url_for('month_view', year=today.year, month=today.month) }}">Month</a>
     <a href="{{ url_for('compare_view', period='week') }}">Compare</a>
     <a href="{{ url_for('insights_view') }}">Insights</a>
+    <a href="{{ url_for('activities_view') }}">Activities</a>
   </nav>
   <main>
     {% block content %}{% endblock %}
