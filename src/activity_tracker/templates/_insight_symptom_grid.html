@@ -1,7 +1,11 @@
 <section class="insight-card">
   <h2>{{ grid.symptom_name }}</h2>
   {% if not grid.rows %}
+  {% if granularity == "day" %}
   <p class="empty-state">No "{{ grid.symptom_name }}" days recorded yet.</p>
+  {% else %}
+  <p class="empty-state">No "{{ grid.symptom_name }}" correlation days recorded yet.</p>
+  {% endif %}
   {% else %}
   <div class="insight-grid-wrap">
     <table class="insight-grid">

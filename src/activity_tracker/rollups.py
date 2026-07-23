@@ -210,19 +210,26 @@ def get_symptom_grids(
     granularity: str = "day",
     week_start: int = 0,
 ) -> list[SymptomGrid]:
-    """One grid per symptom (in `symptom_names` order), one row per period it
-    was checked in, one column per action in `action_names` (every action is
-    compared against every symptom). A cell counts how many of the row's
-    period's symptom-check days had that action checked the literal day
-    before — at day granularity this degrades to 0 or 1 (matching the single
-    day), at week/month it aggregates across every matching day in the
-    period, rather than comparing to the *previous* period as a whole (which
-    doesn't tell you which days of the week/month actually matched). Day rows
-    also carry the previous day's total score (scored categories only) —
-    week/month rows don't, since "previous week/month total" isn't a
-    meaningful reflection of these per-day matches. A grid is always produced
-    for every symptom, even ones with zero checked days (empty `rows`), so
-    nothing silently drops off the page."""
+    """One grid per symptom (in `symptom_names` order), one row per period,
+    one column per action in `action_names` (every action is compared against
+    every symptom). A cell counts how many of the row's period's
+    symptom-check days had that action checked the literal day before — at
+    day granularity this degrades to 0 or 1 (matching the single day), at
+    week/month it aggregates across every matching day in the period, rather
+    than comparing to the *previous* period as a whole (which doesn't tell
+    you which days of the week/month actually matched). At day granularity,
+    every day the symptom was checked gets a row, correlated or not (a
+    mismatch is still useful there — see the "—" cells). At week/month
+    granularity, a period only gets a row if it contains *some* correlation
+    (at least one action's count > 0 for that period) — periods where the
+    symptom fired with nothing preceding any action are dropped rather than
+    padded out with all-zero rows; a period that does get a row can still
+    show 0 in some of its columns, just not all of them. Day rows also carry
+    the previous day's total score (scored categories only) — week/month
+    rows don't, since "previous week/month total" isn't a meaningful
+    reflection of these per-day matches. A grid is always produced for every
+    symptom, even ones with zero checked days (empty `rows`), so nothing
+    silently drops off the page."""
     grids = []
     for symptom_name in symptom_names:
         symptom = session.scalar(select(Activity).where(Activity.name == symptom_name))
@@ -268,6 +275,9 @@ def get_symptom_grids(
                 if granularity == "day"
                 else None
             )
+            if granularity != "day" and not any(c.count > 0 for c in cells):
+                continue
+
             rows.append(
                 SymptomGridRow(
                     period_start=period_start,

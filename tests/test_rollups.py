@@ -277,6 +277,60 @@ def test_get_symptom_grids_month_granularity_counts_matching_days_in_the_month(
     assert cell.count == 2
 
 
+def test_get_symptom_grids_week_granularity_drops_weeks_with_no_correlation(
+    db_session, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    matched_week_day = datetime.date(2026, 7, 1)  # Wed
+    unmatched_week_day = datetime.date(2026, 7, 15)  # a different week, no preceding action
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=matched_week_day),
+            Entry(activity=bed, entry_date=unmatched_week_day),
+            Entry(activity=did_too_much, entry_date=matched_week_day - datetime.timedelta(days=1)),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_symptom_grids(
+        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="week"
+    )
+
+    assert len(grid.rows) == 1
+    [row] = grid.rows
+    assert row.period_start == datetime.date(2026, 6, 29)
+
+
+def test_get_symptom_grids_month_granularity_drops_months_with_no_correlation(
+    db_session, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    unmatched_day = datetime.date(2026, 7, 10)
+    db_session.add(Entry(activity=bed, entry_date=unmatched_day))
+    db_session.commit()
+
+    [grid] = get_symptom_grids(
+        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="month"
+    )
+
+    assert grid.rows == []
+
+
+def test_get_symptom_grids_day_granularity_keeps_unmatched_rows(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    unmatched_day = datetime.date(2026, 7, 10)
+    db_session.add(Entry(activity=bed, entry_date=unmatched_day))
+    db_session.commit()
+
+    [grid] = get_symptom_grids(
+        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="day"
+    )
+
+    assert len(grid.rows) == 1
+    [row] = grid.rows
+    assert row.action_cells[0].count == 0
+
+
 def test_get_status_streaks_includes_every_status_activity_even_unchecked(
     db_session, seed_status_category
 ):
