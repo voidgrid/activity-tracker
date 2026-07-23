@@ -10,9 +10,9 @@ from activity_tracker.rollups import (
     CategoryScore,
     DaySummary,
     aggregate_categories,
-    find_day_after_pattern,
     get_day_status_colors,
     get_day_summary,
+    get_pattern_grids,
     get_range_status_colors,
     get_range_summaries,
     get_status_previous_day_totals,
@@ -411,16 +411,13 @@ def create_app(config: type[Config] = Config) -> Flask:
     @app.get("/insights")
     def insights_view():
         session = get_session()
-        patterns = [
-            find_day_after_pattern(session, first, second)
-            for first, second in INSIGHT_PATTERNS
-        ]
+        pattern_grids = get_pattern_grids(session, INSIGHT_PATTERNS)
         streaks = get_status_streaks(session)
         weekday_frequency = get_status_weekday_frequency(session, app.config["WEEK_START"])
         previous_day_totals = get_status_previous_day_totals(session)
         return render_template(
             "insights.html",
-            patterns=patterns,
+            pattern_grids=pattern_grids,
             streaks=streaks,
             weekday_frequency=weekday_frequency,
             previous_day_totals=previous_day_totals,

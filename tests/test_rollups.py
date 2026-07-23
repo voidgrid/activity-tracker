@@ -2,11 +2,11 @@ import datetime
 
 from activity_tracker.models import Entry
 from activity_tracker.rollups import (
-    PatternMatch,
+    PatternGridRow,
     aggregate_categories,
-    find_day_after_pattern,
     get_day_status_colors,
     get_day_summary,
+    get_pattern_grids,
     get_range_status_colors,
     get_range_summaries,
     get_status_previous_day_totals,
@@ -137,12 +137,11 @@ def test_get_range_status_colors_omits_days_with_nothing_checked(db_session, see
     assert result == {DAY: ["#80ffd9"]}
 
 
-def test_find_day_after_pattern_counts_matches_and_breaks(db_session, seed_status_category):
+def test_get_pattern_grids_groups_by_lead_in_with_per_pair_columns(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     day1 = datetime.date(2026, 7, 1)
     day2 = datetime.date(2026, 7, 5)  # did_too_much with no follow-up
     day3 = datetime.date(2026, 7, 10)
-    lone_bed_day = datetime.date(2026, 7, 20)  # bed with no preceding did_too_much
     db_session.add_all(
         [
             Entry(activity=did_too_much, entry_date=day1),
@@ -150,39 +149,55 @@ def test_find_day_after_pattern_counts_matches_and_breaks(db_session, seed_statu
             Entry(activity=did_too_much, entry_date=day3),
             Entry(activity=bed, entry_date=day1 + datetime.timedelta(days=1)),
             Entry(activity=bed, entry_date=day3 + datetime.timedelta(days=1)),
-            Entry(activity=bed, entry_date=lone_bed_day),
         ]
     )
     db_session.commit()
 
-    result = find_day_after_pattern(db_session, "Did too much", "Wanted to go back to bed")
+    [grid] = get_pattern_grids(
+        db_session, [("Did too much", "Wanted to go back to bed")]
+    )
 
-    assert result.total_first_days == 3
-    assert result.match_count == 2
-    assert result.matches == [
-        PatternMatch(first_day=day1, second_day=day1 + datetime.timedelta(days=1)),
-        PatternMatch(first_day=day3, second_day=day3 + datetime.timedelta(days=1)),
+    assert grid.lead_in_name == "Did too much"
+    assert grid.follow_up_names == ["Wanted to go back to bed"]
+    assert grid.rows == [
+        PatternGridRow(day=day1, followed=[True]),
+        PatternGridRow(day=day2, followed=[False]),
+        PatternGridRow(day=day3, followed=[True]),
     ]
-    assert result.unmatched_first_days == [day2]
-    assert result.unmatched_second_days == [lone_bed_day]
 
 
-def test_find_day_after_pattern_no_first_activity_days(db_session, seed_status_category):
-    result = find_day_after_pattern(db_session, "Did too much", "Wanted to go back to bed")
+def test_get_pattern_grids_multiple_follow_ups_share_one_grid(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 1)
+    db_session.add_all(
+        [
+            Entry(activity=did_too_much, entry_date=day),
+            Entry(activity=bed, entry_date=day + datetime.timedelta(days=1)),
+        ]
+    )
+    db_session.commit()
 
-    assert result.total_first_days == 0
-    assert result.matches == []
-    assert result.unmatched_first_days == []
-    assert result.unmatched_second_days == []
+    grids = get_pattern_grids(
+        db_session,
+        [
+            ("Did too much", "Wanted to go back to bed"),
+            ("Did too much", "Headache"),
+        ],
+    )
+
+    assert len(grids) == 1
+    [grid] = grids
+    assert grid.follow_up_names == ["Wanted to go back to bed", "Headache"]
+    [row] = grid.rows
+    assert row.followed == [True, False]
 
 
-def test_find_day_after_pattern_unknown_activity_name(db_session, seed_status_category):
-    result = find_day_after_pattern(db_session, "Nonexistent", "Wanted to go back to bed")
+def test_get_pattern_grids_omits_lead_in_with_no_checked_days(db_session, seed_status_category):
+    assert get_pattern_grids(db_session, [("Did too much", "Wanted to go back to bed")]) == []
 
-    assert result.total_first_days == 0
-    assert result.matches == []
-    assert result.unmatched_first_days == []
-    assert result.unmatched_second_days == []
+
+def test_get_pattern_grids_unknown_lead_in_name(db_session, seed_status_category):
+    assert get_pattern_grids(db_session, [("Nonexistent", "Wanted to go back to bed")]) == []
 
 
 def test_get_status_streaks_no_entries(db_session, seed_status_category):

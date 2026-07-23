@@ -387,3 +387,34 @@ main {
   color: var(--accent);
   text-decoration: none;
 }
+
+.insight-grid-wrap {
+  overflow-x: auto;
+}
+
+.insight-grid {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9em;
+}
+
+.insight-grid th,
+.insight-grid td {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.insight-grid th {
+  font-weight: 600;
+}
+
+.insight-grid a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.insight-grid-cell {
+  text-align: center;
+}

@@ -165,7 +165,7 @@ def test_insights_view_no_data(client, seed_categories, seed_status_category):
     assert b"No" in response.data
 
 
-def test_insights_view_shows_pattern_match(client, seed_categories, seed_status_category):
+def test_insights_view_shows_pattern_grid(client, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     next_day = DAY + datetime.timedelta(days=1)
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
@@ -174,21 +174,20 @@ def test_insights_view_shows_pattern_match(client, seed_categories, seed_status_
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"1 of 1 times" in response.data
+    assert b"Did too much" in response.data
+    assert b"Wanted to go back to bed" in response.data
+    assert "✓".encode() in response.data
 
 
-def test_insights_view_shows_pattern_breaks(client, seed_categories, seed_status_category):
+def test_insights_view_pattern_grid_marks_unmatched_day(client, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
-    lone_bed_day = DAY + datetime.timedelta(days=10)
-    # did_too_much with no follow-up, and bed with no preceding did_too_much
+    # did_too_much checked with no follow-up the next day
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
-    client.post(f"/entry/{lone_bed_day.isoformat()}/activities/{bed.id}/toggle")
 
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"without a follow-up" in response.data
-    assert b"without a preceding" in response.data
+    assert "✗".encode() in response.data
 
 
 def test_insights_view_shows_streaks_and_weekday_frequency(

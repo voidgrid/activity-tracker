@@ -3,8 +3,8 @@
 {% block content %}
 <h1>Insights</h1>
 
-{% for pattern in patterns %}
-{% include "_insight_pattern.html" %}
+{% for grid in pattern_grids %}
+{% include "_insight_pattern_grid.html" %}
 {% endfor %}
 
 {% include "_insight_streaks.html" %}
