@@ -203,3 +203,17 @@ def test_insights_view_shows_streaks_and_weekday_frequency(
     assert b"Streaks" in response.data
     assert b"Day-of-week frequency" in response.data
     assert b"Did too much" in response.data
+
+
+def test_insights_view_shows_previous_day_totals(client, seed_categories, seed_status_category):
+    morning_routine = seed_categories["home"].activities[0]
+    _, did_too_much = seed_status_category.activities
+    next_day = DAY + datetime.timedelta(days=1)
+    client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
+    client.post(f"/entry/{next_day.isoformat()}/activities/{did_too_much.id}/toggle")
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"Previous-day totals" in response.data
+    assert b"previous day total: 1 point" in response.data

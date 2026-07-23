@@ -15,6 +15,7 @@ from activity_tracker.rollups import (
     get_day_summary,
     get_range_status_colors,
     get_range_summaries,
+    get_status_previous_day_totals,
     get_status_streaks,
     get_status_weekday_frequency,
     total_score,
@@ -30,6 +31,9 @@ INSIGHT_PATTERNS = [
     ("Did too much", "Wanted to go back to bed"),
     ("Took Edible", "Headache"),
     ("Did too much", "Headache"),
+    ("Took Edible", "Woke up in pain"),
+    ("Did too much", "Woke up in pain"),
+    ("Headache", "Woke up in pain"),
 ]
 
 # Comparison view config, keyed by period.
@@ -413,11 +417,13 @@ def create_app(config: type[Config] = Config) -> Flask:
         ]
         streaks = get_status_streaks(session)
         weekday_frequency = get_status_weekday_frequency(session, app.config["WEEK_START"])
+        previous_day_totals = get_status_previous_day_totals(session)
         return render_template(
             "insights.html",
             patterns=patterns,
             streaks=streaks,
             weekday_frequency=weekday_frequency,
+            previous_day_totals=previous_day_totals,
         )
 
     return app

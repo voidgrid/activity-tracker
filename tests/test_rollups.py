@@ -9,6 +9,7 @@ from activity_tracker.rollups import (
     get_day_summary,
     get_range_status_colors,
     get_range_summaries,
+    get_status_previous_day_totals,
     get_status_streaks,
     get_status_weekday_frequency,
     total_score,
@@ -257,3 +258,50 @@ def test_get_status_weekday_frequency_counts_by_weekday(db_session, seed_status_
     counts = {d.label: d.count for d in result.days}
     assert counts == {"Mon": 0, "Tue": 0, "Wed": 1, "Thu": 1, "Fri": 2, "Sat": 0, "Sun": 0}
     assert [d.label for d in result.days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def test_get_status_previous_day_totals_no_entries(db_session, seed_status_category):
+    assert get_status_previous_day_totals(db_session) == []
+
+
+def test_get_status_previous_day_totals_uses_prior_day_score(
+    db_session, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]
+    _, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            Entry(activity=morning_routine, entry_date=DAY),
+            Entry(activity=did_too_much, entry_date=DAY + datetime.timedelta(days=1)),
+        ]
+    )
+    db_session.commit()
+
+    [result] = get_status_previous_day_totals(db_session)
+
+    assert result.activity_name == "Did too much"
+    assert result.color == "#ba6ffc"
+    [entry] = result.entries
+    assert entry.day == DAY + datetime.timedelta(days=1)
+    assert entry.previous_day_total == 1
+
+
+def test_get_status_previous_day_totals_orders_entries_chronologically(
+    db_session, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]
+    _, did_too_much = seed_status_category.activities
+    later_day = DAY + datetime.timedelta(days=5)
+    db_session.add_all(
+        [
+            Entry(activity=morning_routine, entry_date=later_day - datetime.timedelta(days=1)),
+            Entry(activity=did_too_much, entry_date=DAY),
+            Entry(activity=did_too_much, entry_date=later_day),
+        ]
+    )
+    db_session.commit()
+
+    [result] = get_status_previous_day_totals(db_session)
+
+    assert [e.day for e in result.entries] == [DAY, later_day]
+    assert [e.previous_day_total for e in result.entries] == [0, 1]

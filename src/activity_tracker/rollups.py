@@ -297,6 +297,44 @@ def get_status_weekday_frequency(
     return results
 
 
+@dataclass
+class StatusDayTotal:
+    day: datetime.date
+    previous_day_total: int
+
+
+@dataclass
+class StatusPreviousDayTotals:
+    activity_name: str
+    color: str | None
+    entries: list[StatusDayTotal]
+
+
+def get_status_previous_day_totals(session: Session) -> list[StatusPreviousDayTotals]:
+    """For each status activity that has at least one checked day, every date
+    it was checked alongside the total score (scored categories only) from the
+    day before. Order matches category/activity sort order; entries within an
+    activity are chronological."""
+    results = []
+    for activity in _ordered_status_activities(session):
+        checked_days = sorted(
+            session.scalars(select(Entry.entry_date).where(Entry.activity_id == activity.id))
+        )
+        if not checked_days:
+            continue
+        entries = [
+            StatusDayTotal(
+                day=day,
+                previous_day_total=get_day_summary(session, day - datetime.timedelta(days=1)).total_score,
+            )
+            for day in checked_days
+        ]
+        results.append(
+            StatusPreviousDayTotals(activity_name=activity.name, color=activity.status_color, entries=entries)
+        )
+    return results
+
+
 def aggregate_categories(summaries: list[DaySummary]) -> list[CategoryScore]:
     """Per-category totals summed across every day in summaries, in category order."""
     if not summaries:
