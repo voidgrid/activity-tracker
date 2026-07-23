@@ -12,9 +12,6 @@
 {% for grid in symptom_grids %}
 {% include "_insight_symptom_grid.html" %}
 {% endfor %}
-{% if not symptom_grids %}
-<p class="empty-state">No symptom has been checked yet.</p>
-{% endif %}
 
 {% include "_insight_streaks.html" %}
 {% endblock %}

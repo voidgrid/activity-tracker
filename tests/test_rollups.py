@@ -135,7 +135,7 @@ def test_get_range_status_colors_omits_days_with_nothing_checked(db_session, see
     assert result == {DAY: ["#80ffd9"]}
 
 
-def test_get_symptom_grids_groups_by_symptom_with_per_lead_in_columns(db_session, seed_status_category):
+def test_get_symptom_grids_cross_product_of_symptoms_and_actions(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     day1 = datetime.date(2026, 7, 2)
     day2 = datetime.date(2026, 7, 6)  # bed with no preceding did_too_much
@@ -152,7 +152,7 @@ def test_get_symptom_grids_groups_by_symptom_with_per_lead_in_columns(db_session
     db_session.commit()
 
     [grid] = get_symptom_grids(
-        db_session, [("Did too much", "Wanted to go back to bed")]
+        db_session, ["Wanted to go back to bed"], ["Did too much"]
     )
 
     assert grid.symptom_name == "Wanted to go back to bed"
@@ -164,7 +164,7 @@ def test_get_symptom_grids_groups_by_symptom_with_per_lead_in_columns(db_session
     assert cell3.occurred is True
 
 
-def test_get_symptom_grids_multiple_lead_ins_share_one_grid(db_session, seed_status_category):
+def test_get_symptom_grids_every_action_is_a_column_on_every_symptom(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     day = datetime.date(2026, 7, 2)
     db_session.add_all(
@@ -177,25 +177,21 @@ def test_get_symptom_grids_multiple_lead_ins_share_one_grid(db_session, seed_sta
 
     grids = get_symptom_grids(
         db_session,
-        [
-            ("Did too much", "Wanted to go back to bed"),
-            ("Took Edible", "Wanted to go back to bed"),
-        ],
+        ["Wanted to go back to bed", "Headache"],
+        ["Did too much", "Took Edible"],
     )
 
-    assert len(grids) == 1
-    [grid] = grids
-    assert grid.action_names == ["Did too much", "Took Edible"]
-    [row] = grid.rows
+    assert [g.symptom_name for g in grids] == ["Wanted to go back to bed", "Headache"]
+    assert all(g.action_names == ["Did too much", "Took Edible"] for g in grids)
+    [row] = grids[0].rows
     assert [c.occurred for c in row.action_cells] == [True, False]
 
 
-def test_get_symptom_grids_omits_symptom_with_no_checked_days(db_session, seed_status_category):
-    assert get_symptom_grids(db_session, [("Did too much", "Wanted to go back to bed")]) == []
+def test_get_symptom_grids_always_includes_every_symptom(db_session, seed_status_category):
+    grids = get_symptom_grids(db_session, ["Wanted to go back to bed", "Did too much"], ["Took Edible"])
 
-
-def test_get_symptom_grids_unknown_symptom_name(db_session, seed_status_category):
-    assert get_symptom_grids(db_session, [("Did too much", "Nonexistent")]) == []
+    assert [g.symptom_name for g in grids] == ["Wanted to go back to bed", "Did too much"]
+    assert all(g.rows == [] for g in grids)
 
 
 def test_get_symptom_grids_previous_day_total_uses_scored_categories(
@@ -212,7 +208,7 @@ def test_get_symptom_grids_previous_day_total_uses_scored_categories(
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(db_session, [("Did too much", "Wanted to go back to bed")])
+    [grid] = get_symptom_grids(db_session, ["Wanted to go back to bed"], ["Did too much"])
 
     [row] = grid.rows
     assert row.previous_period_total == 1
@@ -234,7 +230,7 @@ def test_get_symptom_grids_week_granularity_aggregates_rows(db_session, seed_sta
     db_session.commit()
 
     [grid] = get_symptom_grids(
-        db_session, [("Did too much", "Wanted to go back to bed")], granularity="week", week_start=0
+        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="week", week_start=0
     )
 
     assert len(grid.rows) == 1
@@ -256,7 +252,7 @@ def test_get_symptom_grids_month_granularity_aggregates_rows(db_session, seed_st
     db_session.commit()
 
     [grid] = get_symptom_grids(
-        db_session, [("Did too much", "Wanted to go back to bed")], granularity="month"
+        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="month"
     )
 
     assert len(grid.rows) == 1
@@ -267,8 +263,15 @@ def test_get_symptom_grids_month_granularity_aggregates_rows(db_session, seed_st
     assert cell.period_start == datetime.date(2026, 6, 1)
 
 
-def test_get_status_streaks_no_entries(db_session, seed_status_category):
-    assert get_status_streaks(db_session) == []
+def test_get_status_streaks_includes_every_status_activity_even_unchecked(
+    db_session, seed_status_category
+):
+    results = get_status_streaks(db_session)
+
+    assert [r.activity_name for r in results] == ["Wanted to go back to bed", "Did too much"]
+    assert all(r.total_checked_days == 0 for r in results)
+    assert all(r.last_checked is None for r in results)
+    assert all(r.current_gap_days is None for r in results)
 
 
 def test_get_status_streaks_computes_runs_and_gaps(db_session, seed_status_category):
@@ -283,9 +286,9 @@ def test_get_status_streaks_computes_runs_and_gaps(db_session, seed_status_categ
     )
     db_session.commit()
 
-    [result] = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+    results = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+    result = next(r for r in results if r.activity_name == "Did too much")
 
-    assert result.activity_name == "Did too much"
     assert result.total_checked_days == 4
     assert result.last_checked == datetime.date(2026, 7, 10)
     assert result.current_gap_days == 2
@@ -304,7 +307,8 @@ def test_get_status_streaks_current_run_ending_today(db_session, seed_status_cat
     )
     db_session.commit()
 
-    [result] = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+    results = get_status_streaks(db_session, today=datetime.date(2026, 7, 12))
+    result = next(r for r in results if r.activity_name == "Did too much")
 
     assert result.current_gap_days == 0
     assert result.current_run_days == 2

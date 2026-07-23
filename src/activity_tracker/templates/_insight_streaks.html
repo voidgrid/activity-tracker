@@ -7,6 +7,9 @@
     {% for s in streaks %}
     <li>
       <strong>{{ s.activity_name }}</strong> —
+      {% if s.total_checked_days == 0 %}
+      never checked.
+      {% else %}
       {% if s.current_gap_days == 0 %}
       checked today.
       {% elif s.current_gap_days == 1 %}
@@ -16,6 +19,7 @@
       {% endif %}
       Longest gap: {{ s.longest_gap_days }} day{{ "s" if s.longest_gap_days != 1 }}.
       Longest streak: {{ s.longest_run_days }} day{{ "s" if s.longest_run_days != 1 }}.
+      {% endif %}
     </li>
     {% endfor %}
   </ul>

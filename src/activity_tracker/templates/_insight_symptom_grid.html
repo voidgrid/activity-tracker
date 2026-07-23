@@ -1,5 +1,8 @@
 <section class="insight-card">
   <h2>{{ grid.symptom_name }}</h2>
+  {% if not grid.rows %}
+  <p class="empty-state">No "{{ grid.symptom_name }}" days recorded yet.</p>
+  {% else %}
   <div class="insight-grid-wrap">
     <table class="insight-grid">
       <thead>
@@ -44,4 +47,5 @@
       </tbody>
     </table>
   </div>
+  {% endif %}
 </section>

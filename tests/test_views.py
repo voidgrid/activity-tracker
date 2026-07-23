@@ -203,7 +203,18 @@ def test_insights_view_no_data(client, seed_categories, seed_status_category):
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"No symptom has been checked yet." in response.data
+    assert b'days recorded yet' in response.data
+
+
+def test_insights_view_shows_every_symptom_even_unchecked(
+    client, seed_categories, seed_status_category
+):
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"Wanted to go back to bed" in response.data
+    assert b"Headache" in response.data
+    assert b"Woke up in pain" in response.data
 
 
 def test_insights_view_invalid_granularity_is_404(client, seed_categories, seed_status_category):
@@ -239,3 +250,12 @@ def test_insights_view_shows_streaks(client, seed_categories, seed_status_catego
     assert response.status_code == 200
     assert b"Streaks" in response.data
     assert b"Did too much" in response.data
+
+
+def test_insights_view_streaks_include_never_checked_activities(
+    client, seed_categories, seed_status_category
+):
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"never checked" in response.data

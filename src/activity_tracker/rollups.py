@@ -211,42 +211,38 @@ class SymptomGrid:
 
 def get_symptom_grids(
     session: Session,
-    pairs: list[tuple[str, str]],
+    symptom_names: list[str],
+    action_names: list[str],
     granularity: str = "day",
     week_start: int = 0,
 ) -> list[SymptomGrid]:
-    """Group day-after pattern pairs (lead_in_name, symptom_name) by symptom:
-    one grid per symptom, one row per period it was checked in, one column per
-    lead-in activity compared against it. A cell is set when that lead-in was
+    """One grid per symptom (in `symptom_names` order), one row per period it
+    was checked in, one column per action in `action_names` (every action is
+    compared against every symptom). A cell is set when that action was
     checked at all during the period immediately before the row's period
     (previous day/week/month, matching `granularity`), linking to that
     previous period. Each row also carries the previous period's total score
-    (scored categories only). Symptoms with no checked days are omitted. Grid
-    and column order follow first appearance in `pairs`."""
-    lead_in_names_by_symptom: dict[str, list[str]] = {}
-    for lead_in_name, symptom_name in pairs:
-        lead_in_names_by_symptom.setdefault(symptom_name, []).append(lead_in_name)
-
+    (scored categories only). A grid is always produced for every symptom,
+    even ones with zero checked days (empty `rows`), so nothing silently
+    drops off the page."""
     grids = []
-    for symptom_name, lead_in_names in lead_in_names_by_symptom.items():
+    for symptom_name in symptom_names:
         symptom = session.scalar(select(Activity).where(Activity.name == symptom_name))
-        if symptom is None:
-            continue
-        checked_days = sorted(
-            session.scalars(select(Entry.entry_date).where(Entry.activity_id == symptom.id))
+        checked_days = (
+            sorted(session.scalars(select(Entry.entry_date).where(Entry.activity_id == symptom.id)))
+            if symptom is not None
+            else []
         )
-        if not checked_days:
-            continue
 
-        lead_in_day_sets = []
-        for lead_in_name in lead_in_names:
-            lead_in = session.scalar(select(Activity).where(Activity.name == lead_in_name))
+        action_day_sets = []
+        for action_name in action_names:
+            action = session.scalar(select(Activity).where(Activity.name == action_name))
             days = (
-                set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == lead_in.id)))
-                if lead_in is not None
+                set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == action.id)))
+                if action is not None
                 else set()
             )
-            lead_in_day_sets.append(days)
+            action_day_sets.append(days)
 
         rows = []
         for period_start in _period_starts_for_days(checked_days, granularity, week_start):
@@ -254,7 +250,7 @@ def get_symptom_grids(
             prev_range_start, prev_range_end = _period_bounds(prev_start, granularity, week_start)
 
             cells = []
-            for days in lead_in_day_sets:
+            for days in action_day_sets:
                 occurred = any(prev_range_start <= d <= prev_range_end for d in days)
                 cells.append(
                     SymptomGridCell(
@@ -275,7 +271,7 @@ def get_symptom_grids(
                     previous_period_total=previous_period_total,
                 )
             )
-        grids.append(SymptomGrid(symptom_name=symptom_name, action_names=lead_in_names, rows=rows))
+        grids.append(SymptomGrid(symptom_name=symptom_name, action_names=action_names, rows=rows))
     return grids
 
 
@@ -283,14 +279,25 @@ def get_symptom_grids(
 class StreakResult:
     activity_name: str
     total_checked_days: int
-    last_checked: datetime.date
-    current_gap_days: int  # days since last_checked (0 if checked today)
+    last_checked: datetime.date | None  # None iff never checked
+    current_gap_days: int | None  # days since last_checked (0 if checked today); None iff never checked
     longest_gap_days: int  # longest run of consecutive unchecked days, including the current one
     current_run_days: int  # consecutive days checked, ending today (0 if not checked today)
     longest_run_days: int  # longest run of consecutive days checked, ever
 
 
 def _streak_result(name: str, checked_days: list[datetime.date], today: datetime.date) -> StreakResult:
+    if not checked_days:
+        return StreakResult(
+            activity_name=name,
+            total_checked_days=0,
+            last_checked=None,
+            current_gap_days=None,
+            longest_gap_days=0,
+            current_run_days=0,
+            longest_run_days=0,
+        )
+
     checked_set = set(checked_days)
 
     longest_run = run = 1
@@ -325,8 +332,9 @@ def _streak_result(name: str, checked_days: list[datetime.date], today: datetime
 def get_status_streaks(
     session: Session, today: datetime.date | None = None
 ) -> list[StreakResult]:
-    """Current/longest consecutive-day streaks (checked and unchecked) for each
-    status activity that has at least one entry. Order matches category/activity
+    """Current/longest consecutive-day streaks (checked and unchecked) for
+    every status activity, including ones never checked (all-zero result, so
+    nothing silently drops off the page). Order matches category/activity
     sort order."""
     today = today or datetime.date.today()
     results = []
@@ -334,8 +342,7 @@ def get_status_streaks(
         checked_days = sorted(
             session.scalars(select(Entry.entry_date).where(Entry.activity_id == activity.id))
         )
-        if checked_days:
-            results.append(_streak_result(activity.name, checked_days, today))
+        results.append(_streak_result(activity.name, checked_days, today))
     return results
 
 

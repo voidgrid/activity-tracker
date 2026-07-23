@@ -24,17 +24,12 @@ from activity_tracker.rollups import week_bounds as _week_bounds
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
-# Fixed day-after patterns shown on /insights — kept simple (hardcoded
-# pairs, no generalized lag/activity picker) per the initial ask. Grouped by
-# symptom (the second element) into one card per symptom.
-INSIGHT_PATTERNS = [
-    ("Did too much", "Wanted to go back to bed"),
-    ("Took Edible", "Headache"),
-    ("Did too much", "Headache"),
-    ("Took Edible", "Woke up in pain"),
-    ("Did too much", "Woke up in pain"),
-    ("Headache", "Woke up in pain"),
-]
+# Fixed lists of status activities shown on /insights as day-after patterns —
+# kept simple (hardcoded names, no generalized activity picker) per the
+# initial ask. Every action is compared against every symptom: one card per
+# symptom, one column per action.
+INSIGHT_ACTIONS = ["Did too much", "Took Edible", "Took a nap"]
+INSIGHT_SYMPTOMS = ["Wanted to go back to bed", "Headache", "Woke up in pain"]
 
 INSIGHT_GRANULARITIES = ("day", "week", "month")
 
@@ -415,7 +410,9 @@ def create_app(config: type[Config] = Config) -> Flask:
             abort(404)
 
         session = get_session()
-        symptom_grids = get_symptom_grids(session, INSIGHT_PATTERNS, granularity, app.config["WEEK_START"])
+        symptom_grids = get_symptom_grids(
+            session, INSIGHT_SYMPTOMS, INSIGHT_ACTIONS, granularity, app.config["WEEK_START"]
+        )
         streaks = get_status_streaks(session)
         return render_template(
             "insights.html",
