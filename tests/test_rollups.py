@@ -159,9 +159,9 @@ def test_get_symptom_grids_cross_product_of_symptoms_and_actions(db_session, see
     assert grid.action_names == ["Did too much"]
     assert [r.period_start for r in grid.rows] == [day1, day2, day3]
     [cell1], [cell2], [cell3] = (r.action_cells for r in grid.rows)
-    assert cell1 == SymptomGridCell(occurred=True, period_start=day1 - datetime.timedelta(days=1), label=(day1 - datetime.timedelta(days=1)).strftime("%b %-d, %Y"))
-    assert cell2 == SymptomGridCell(occurred=False, period_start=None, label=None)
-    assert cell3.occurred is True
+    assert cell1 == SymptomGridCell(count=1, matched_day=day1 - datetime.timedelta(days=1), label=(day1 - datetime.timedelta(days=1)).strftime("%b %-d, %Y"))
+    assert cell2 == SymptomGridCell(count=0, matched_day=None, label=None)
+    assert cell3.count == 1
 
 
 def test_get_symptom_grids_every_action_is_a_column_on_every_symptom(db_session, seed_status_category):
@@ -184,7 +184,7 @@ def test_get_symptom_grids_every_action_is_a_column_on_every_symptom(db_session,
     assert [g.symptom_name for g in grids] == ["Wanted to go back to bed", "Headache"]
     assert all(g.action_names == ["Did too much", "Took Edible"] for g in grids)
     [row] = grids[0].rows
-    assert [c.occurred for c in row.action_cells] == [True, False]
+    assert [c.count for c in row.action_cells] == [1, 0]
 
 
 def test_get_symptom_grids_always_includes_every_symptom(db_session, seed_status_category):
@@ -211,10 +211,12 @@ def test_get_symptom_grids_previous_day_total_uses_scored_categories(
     [grid] = get_symptom_grids(db_session, ["Wanted to go back to bed"], ["Did too much"])
 
     [row] = grid.rows
-    assert row.previous_period_total == 1
+    assert row.previous_day_total == 1
 
 
-def test_get_symptom_grids_week_granularity_aggregates_rows(db_session, seed_status_category):
+def test_get_symptom_grids_week_granularity_counts_matching_days_in_the_week(
+    db_session, seed_status_category
+):
     bed, did_too_much = seed_status_category.activities
     # Both Wed 2026-07-01 and Fri 2026-07-03 fall in the same Monday-start week.
     day1 = datetime.date(2026, 7, 1)
@@ -223,8 +225,10 @@ def test_get_symptom_grids_week_granularity_aggregates_rows(db_session, seed_sta
         [
             Entry(activity=bed, entry_date=day1),
             Entry(activity=bed, entry_date=day2),
-            # falls in the week before day1's week
-            Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 24)),
+            # the day before day1 — matches; nothing the day before day2
+            Entry(activity=did_too_much, entry_date=day1 - datetime.timedelta(days=1)),
+            # outside the week entirely — must not count
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 20)),
         ]
     )
     db_session.commit()
@@ -236,16 +240,26 @@ def test_get_symptom_grids_week_granularity_aggregates_rows(db_session, seed_sta
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 6, 29)  # the Monday of that week
+    assert row.previous_day_total is None
     [cell] = row.action_cells
-    assert cell.occurred is True
+    assert cell.count == 1
+    assert cell.matched_day is None  # aggregated counts don't link to a single date
 
 
-def test_get_symptom_grids_month_granularity_aggregates_rows(db_session, seed_status_category):
+def test_get_symptom_grids_month_granularity_counts_matching_days_in_the_month(
+    db_session, seed_status_category
+):
     bed, did_too_much = seed_status_category.activities
+    day1 = datetime.date(2026, 7, 5)
+    day2 = datetime.date(2026, 7, 20)
     db_session.add_all(
         [
-            Entry(activity=bed, entry_date=datetime.date(2026, 7, 5)),
-            Entry(activity=bed, entry_date=datetime.date(2026, 7, 20)),
+            Entry(activity=bed, entry_date=day1),
+            Entry(activity=bed, entry_date=day2),
+            Entry(activity=did_too_much, entry_date=day1 - datetime.timedelta(days=1)),
+            Entry(activity=did_too_much, entry_date=day2 - datetime.timedelta(days=1)),
+            # previous month — must not count under the new "literal day
+            # before" rule, unlike the old "anywhere in the previous period" one
             Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 15)),
         ]
     )
@@ -258,9 +272,9 @@ def test_get_symptom_grids_month_granularity_aggregates_rows(db_session, seed_st
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 7, 1)
+    assert row.previous_day_total is None
     [cell] = row.action_cells
-    assert cell.occurred is True
-    assert cell.period_start == datetime.date(2026, 6, 1)
+    assert cell.count == 2
 
 
 def test_get_status_streaks_includes_every_status_activity_even_unchecked(

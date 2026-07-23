@@ -11,7 +11,9 @@
           {% for name in grid.action_names %}
           <th scope="col">{{ name }}</th>
           {% endfor %}
-          <th scope="col">Previous {{ granularity }} total</th>
+          {% if granularity == "day" %}
+          <th scope="col">Previous day total</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody>
@@ -28,20 +30,20 @@
           </td>
           {% for cell in row.action_cells %}
           <td class="insight-grid-cell">
-            {% if cell.occurred %}
-              {% if granularity == "week" %}
-              <a href="{{ url_for('week_view', date_str=cell.period_start.isoformat()) }}">{{ cell.label }}</a>
-              {% elif granularity == "month" %}
-              <a href="{{ url_for('month_view', year=cell.period_start.year, month=cell.period_start.month) }}">{{ cell.label }}</a>
+            {% if granularity == "day" %}
+              {% if cell.matched_day %}
+              <a href="{{ url_for('day_view', date_str=cell.matched_day.isoformat()) }}">{{ cell.label }}</a>
               {% else %}
-              <a href="{{ url_for('day_view', date_str=cell.period_start.isoformat()) }}">{{ cell.label }}</a>
+              &mdash;
               {% endif %}
             {% else %}
-            &mdash;
+            {{ cell.count }}
             {% endif %}
           </td>
           {% endfor %}
-          <td>{{ row.previous_period_total }}</td>
+          {% if granularity == "day" %}
+          <td>{{ row.previous_day_total }}</td>
+          {% endif %}
         </tr>
         {% endfor %}
       </tbody>

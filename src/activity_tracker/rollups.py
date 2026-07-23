@@ -150,17 +150,6 @@ def _period_bounds(
     return month_bounds(period_start.year, period_start.month)
 
 
-def _previous_period_start(
-    period_start: datetime.date, granularity: str
-) -> datetime.date:
-    if granularity == "day":
-        return period_start - datetime.timedelta(days=1)
-    if granularity == "week":
-        return period_start - datetime.timedelta(days=7)
-    year, month = (period_start.year - 1, 12) if period_start.month == 1 else (period_start.year, period_start.month - 1)
-    return datetime.date(year, month, 1)
-
-
 def _period_label(period_start: datetime.date, granularity: str, week_start: int) -> str:
     if granularity == "day":
         return period_start.strftime("%b %-d, %Y")
@@ -187,10 +176,14 @@ def _period_starts_for_days(
 
 @dataclass
 class SymptomGridCell:
-    occurred: bool
-    # set iff occurred: the anchor date of the previous period this action
-    # was checked in, for building a link (day/week/month view as appropriate).
-    period_start: datetime.date | None
+    # Number of the row's period's symptom-check days where the action was
+    # checked the literal day before. At day granularity this is always 0 or
+    # 1; at week/month it can be higher (aggregated across each such day).
+    count: int
+    # set only at day granularity, when count == 1: the single matched
+    # previous date, for building a link. Aggregated week/month counts don't
+    # correspond to one date, so this is None there.
+    matched_day: datetime.date | None
     label: str | None
 
 
@@ -199,7 +192,8 @@ class SymptomGridRow:
     period_start: datetime.date
     label: str
     action_cells: list[SymptomGridCell]  # aligned with SymptomGrid.action_names
-    previous_period_total: int
+    # Only populated at day granularity — see get_symptom_grids docstring.
+    previous_day_total: int | None
 
 
 @dataclass
@@ -218,13 +212,17 @@ def get_symptom_grids(
 ) -> list[SymptomGrid]:
     """One grid per symptom (in `symptom_names` order), one row per period it
     was checked in, one column per action in `action_names` (every action is
-    compared against every symptom). A cell is set when that action was
-    checked at all during the period immediately before the row's period
-    (previous day/week/month, matching `granularity`), linking to that
-    previous period. Each row also carries the previous period's total score
-    (scored categories only). A grid is always produced for every symptom,
-    even ones with zero checked days (empty `rows`), so nothing silently
-    drops off the page."""
+    compared against every symptom). A cell counts how many of the row's
+    period's symptom-check days had that action checked the literal day
+    before — at day granularity this degrades to 0 or 1 (matching the single
+    day), at week/month it aggregates across every matching day in the
+    period, rather than comparing to the *previous* period as a whole (which
+    doesn't tell you which days of the week/month actually matched). Day rows
+    also carry the previous day's total score (scored categories only) —
+    week/month rows don't, since "previous week/month total" isn't a
+    meaningful reflection of these per-day matches. A grid is always produced
+    for every symptom, even ones with zero checked days (empty `rows`), so
+    nothing silently drops off the page."""
     grids = []
     for symptom_name in symptom_names:
         symptom = session.scalar(select(Activity).where(Activity.name == symptom_name))
@@ -246,29 +244,36 @@ def get_symptom_grids(
 
         rows = []
         for period_start in _period_starts_for_days(checked_days, granularity, week_start):
-            prev_start = _previous_period_start(period_start, granularity)
-            prev_range_start, prev_range_end = _period_bounds(prev_start, granularity, week_start)
+            range_start, range_end = _period_bounds(period_start, granularity, week_start)
+            days_in_period = [d for d in checked_days if range_start <= d <= range_end]
 
             cells = []
             for days in action_day_sets:
-                occurred = any(prev_range_start <= d <= prev_range_end for d in days)
+                matched_prev_days = [
+                    d - datetime.timedelta(days=1)
+                    for d in days_in_period
+                    if (d - datetime.timedelta(days=1)) in days
+                ]
+                single_day = matched_prev_days[0] if granularity == "day" and matched_prev_days else None
                 cells.append(
                     SymptomGridCell(
-                        occurred=occurred,
-                        period_start=prev_start if occurred else None,
-                        label=_period_label(prev_start, granularity, week_start) if occurred else None,
+                        count=len(matched_prev_days),
+                        matched_day=single_day,
+                        label=_period_label(single_day, "day", week_start) if single_day else None,
                     )
                 )
 
-            previous_period_total = total_score(
-                get_range_summaries(session, prev_range_start, prev_range_end)
+            previous_day_total = (
+                total_score(get_range_summaries(session, period_start - datetime.timedelta(days=1), period_start - datetime.timedelta(days=1)))
+                if granularity == "day"
+                else None
             )
             rows.append(
                 SymptomGridRow(
                     period_start=period_start,
                     label=_period_label(period_start, granularity, week_start),
                     action_cells=cells,
-                    previous_period_total=previous_period_total,
+                    previous_day_total=previous_day_total,
                 )
             )
         grids.append(SymptomGrid(symptom_name=symptom_name, action_names=action_names, rows=rows))
