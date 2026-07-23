@@ -14,8 +14,14 @@
         {% for row in grid.rows %}
         <tr>
           <td><a href="{{ url_for('day_view', date_str=row.day.isoformat()) }}">{{ row.day.strftime('%b %-d, %Y') }}</a></td>
-          {% for followed in row.followed %}
-          <td class="insight-grid-cell">{{ "✓" if followed else "✗" }}</td>
+          {% for follow_up_day in row.follow_up_days %}
+          <td class="insight-grid-cell">
+            {% if follow_up_day %}
+            <a href="{{ url_for('day_view', date_str=follow_up_day.isoformat()) }}">{{ follow_up_day.strftime('%b %-d, %Y') }}</a>
+            {% else %}
+            &mdash;
+            {% endif %}
+          </td>
           {% endfor %}
         </tr>
         {% endfor %}

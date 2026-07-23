@@ -160,9 +160,9 @@ def test_get_pattern_grids_groups_by_lead_in_with_per_pair_columns(db_session, s
     assert grid.lead_in_name == "Did too much"
     assert grid.follow_up_names == ["Wanted to go back to bed"]
     assert grid.rows == [
-        PatternGridRow(day=day1, followed=[True]),
-        PatternGridRow(day=day2, followed=[False]),
-        PatternGridRow(day=day3, followed=[True]),
+        PatternGridRow(day=day1, follow_up_days=[day1 + datetime.timedelta(days=1)]),
+        PatternGridRow(day=day2, follow_up_days=[None]),
+        PatternGridRow(day=day3, follow_up_days=[day3 + datetime.timedelta(days=1)]),
     ]
 
 
@@ -189,7 +189,7 @@ def test_get_pattern_grids_multiple_follow_ups_share_one_grid(db_session, seed_s
     [grid] = grids
     assert grid.follow_up_names == ["Wanted to go back to bed", "Headache"]
     [row] = grid.rows
-    assert row.followed == [True, False]
+    assert row.follow_up_days == [day + datetime.timedelta(days=1), None]
 
 
 def test_get_pattern_grids_omits_lead_in_with_no_checked_days(db_session, seed_status_category):

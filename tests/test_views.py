@@ -176,7 +176,7 @@ def test_insights_view_shows_pattern_grid(client, seed_categories, seed_status_c
     assert response.status_code == 200
     assert b"Did too much" in response.data
     assert b"Wanted to go back to bed" in response.data
-    assert "✓".encode() in response.data
+    assert next_day.strftime("%b %-d, %Y").encode() in response.data
 
 
 def test_insights_view_pattern_grid_marks_unmatched_day(client, seed_categories, seed_status_category):
@@ -187,7 +187,7 @@ def test_insights_view_pattern_grid_marks_unmatched_day(client, seed_categories,
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert "✗".encode() in response.data
+    assert "&mdash;".encode() in response.data
 
 
 def test_insights_view_shows_streaks_and_weekday_frequency(

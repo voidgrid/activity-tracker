@@ -130,7 +130,9 @@ def get_day_status_colors(session: Session, day: datetime.date) -> list[str]:
 @dataclass
 class PatternGridRow:
     day: datetime.date
-    followed: list[bool]  # aligned with PatternGrid.follow_up_names
+    # aligned with PatternGrid.follow_up_names — the next day's date if that
+    # follow-up was checked then, else None.
+    follow_up_days: list[datetime.date | None]
 
 
 @dataclass
@@ -145,9 +147,9 @@ def get_pattern_grids(
 ) -> list[PatternGrid]:
     """Group day-after pattern pairs by their lead-in activity: one grid per
     lead-in, one row per day it was checked, one column per follow-up activity
-    it's compared against, cell = whether that follow-up was checked the very
-    next day. Lead-ins with no checked days are omitted. Grid and column order
-    follow first appearance in `pairs`."""
+    it's compared against, cell = the next day's date if that follow-up was
+    checked then, else None. Lead-ins with no checked days are omitted. Grid
+    and column order follow first appearance in `pairs`."""
     follow_up_names_by_lead_in: dict[str, list[str]] = {}
     for lead_in_name, follow_up_name in pairs:
         follow_up_names_by_lead_in.setdefault(lead_in_name, []).append(follow_up_name)
@@ -173,15 +175,15 @@ def get_pattern_grids(
             )
             follow_up_day_sets.append(days)
 
-        rows = [
-            PatternGridRow(
-                day=day,
-                followed=[
-                    (day + datetime.timedelta(days=1)) in days for days in follow_up_day_sets
-                ],
+        rows = []
+        for day in checked_days:
+            next_day = day + datetime.timedelta(days=1)
+            rows.append(
+                PatternGridRow(
+                    day=day,
+                    follow_up_days=[next_day if next_day in days else None for days in follow_up_day_sets],
+                )
             )
-            for day in checked_days
-        ]
         grids.append(PatternGrid(lead_in_name=lead_in_name, follow_up_names=follow_up_names, rows=rows))
     return grids
 

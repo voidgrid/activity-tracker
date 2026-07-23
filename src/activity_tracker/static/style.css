@@ -416,5 +416,9 @@ main {
 }
 
 .insight-grid-cell {
-  text-align: center;
+  color: var(--border);
+}
+
+.insight-grid-cell a {
+  color: var(--accent);
 }
