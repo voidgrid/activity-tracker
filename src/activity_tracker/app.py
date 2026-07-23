@@ -12,21 +12,21 @@ from activity_tracker.rollups import (
     aggregate_categories,
     get_day_status_colors,
     get_day_summary,
-    get_pattern_grids,
     get_range_status_colors,
     get_range_summaries,
-    get_status_previous_day_totals,
     get_status_streaks,
-    get_status_weekday_frequency,
+    get_symptom_grids,
     total_score,
 )
+from activity_tracker.rollups import week_bounds as _week_bounds
 
 # Distinct per-category colors for calendar bars. Deliberately avoids
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
 # Fixed day-after patterns shown on /insights — kept simple (hardcoded
-# pairs, no generalized lag/activity picker) per the initial ask.
+# pairs, no generalized lag/activity picker) per the initial ask. Grouped by
+# symptom (the second element) into one card per symptom.
 INSIGHT_PATTERNS = [
     ("Did too much", "Wanted to go back to bed"),
     ("Took Edible", "Headache"),
@@ -35,6 +35,8 @@ INSIGHT_PATTERNS = [
     ("Did too much", "Woke up in pain"),
     ("Headache", "Woke up in pain"),
 ]
+
+INSIGHT_GRANULARITIES = ("day", "week", "month")
 
 # Comparison view config, keyed by period.
 COMPARE_PARTIALS = {"day": "_day_block.html", "week": "_week_block.html", "month": "_month_block.html"}
@@ -113,9 +115,7 @@ def create_app(config: type[Config] = Config) -> Flask:
         }
 
     def week_bounds(day: datetime.date) -> tuple[datetime.date, datetime.date]:
-        offset = (day.weekday() - app.config["WEEK_START"]) % 7
-        start = day - datetime.timedelta(days=offset)
-        return start, start + datetime.timedelta(days=6)
+        return _week_bounds(day, app.config["WEEK_START"])
 
     def build_day_block(session, day: datetime.date) -> dict:
         summary = get_day_summary(session, day)
@@ -410,17 +410,18 @@ def create_app(config: type[Config] = Config) -> Flask:
 
     @app.get("/insights")
     def insights_view():
+        granularity = request.args.get("granularity", "day")
+        if granularity not in INSIGHT_GRANULARITIES:
+            abort(404)
+
         session = get_session()
-        pattern_grids = get_pattern_grids(session, INSIGHT_PATTERNS)
+        symptom_grids = get_symptom_grids(session, INSIGHT_PATTERNS, granularity, app.config["WEEK_START"])
         streaks = get_status_streaks(session)
-        weekday_frequency = get_status_weekday_frequency(session, app.config["WEEK_START"])
-        previous_day_totals = get_status_previous_day_totals(session)
         return render_template(
             "insights.html",
-            pattern_grids=pattern_grids,
+            granularity=granularity,
+            symptom_grids=symptom_grids,
             streaks=streaks,
-            weekday_frequency=weekday_frequency,
-            previous_day_totals=previous_day_totals,
         )
 
     return app

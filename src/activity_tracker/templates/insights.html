@@ -3,11 +3,18 @@
 {% block content %}
 <h1>Insights</h1>
 
-{% for grid in pattern_grids %}
-{% include "_insight_pattern_grid.html" %}
+<nav class="compare-switch">
+  <a href="{{ url_for('insights_view', granularity='day') }}"{% if granularity == 'day' %} class="active"{% endif %}>Day</a>
+  <a href="{{ url_for('insights_view', granularity='week') }}"{% if granularity == 'week' %} class="active"{% endif %}>Week</a>
+  <a href="{{ url_for('insights_view', granularity='month') }}"{% if granularity == 'month' %} class="active"{% endif %}>Month</a>
+</nav>
+
+{% for grid in symptom_grids %}
+{% include "_insight_symptom_grid.html" %}
 {% endfor %}
+{% if not symptom_grids %}
+<p class="empty-state">No symptom has been checked yet.</p>
+{% endif %}
 
 {% include "_insight_streaks.html" %}
-{% include "_insight_weekday.html" %}
-{% include "_insight_previous_day_totals.html" %}
 {% endblock %}

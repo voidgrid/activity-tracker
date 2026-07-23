@@ -1,0 +1,47 @@
+<section class="insight-card">
+  <h2>{{ grid.symptom_name }}</h2>
+  <div class="insight-grid-wrap">
+    <table class="insight-grid">
+      <thead>
+        <tr>
+          <th scope="col">{{ granularity | capitalize }}</th>
+          {% for name in grid.action_names %}
+          <th scope="col">{{ name }}</th>
+          {% endfor %}
+          <th scope="col">Previous {{ granularity }} total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in grid.rows %}
+        <tr>
+          <td>
+            {% if granularity == "week" %}
+            <a href="{{ url_for('week_view', date_str=row.period_start.isoformat()) }}">{{ row.label }}</a>
+            {% elif granularity == "month" %}
+            <a href="{{ url_for('month_view', year=row.period_start.year, month=row.period_start.month) }}">{{ row.label }}</a>
+            {% else %}
+            <a href="{{ url_for('day_view', date_str=row.period_start.isoformat()) }}">{{ row.label }}</a>
+            {% endif %}
+          </td>
+          {% for cell in row.action_cells %}
+          <td class="insight-grid-cell">
+            {% if cell.occurred %}
+              {% if granularity == "week" %}
+              <a href="{{ url_for('week_view', date_str=cell.period_start.isoformat()) }}">{{ cell.label }}</a>
+              {% elif granularity == "month" %}
+              <a href="{{ url_for('month_view', year=cell.period_start.year, month=cell.period_start.month) }}">{{ cell.label }}</a>
+              {% else %}
+              <a href="{{ url_for('day_view', date_str=cell.period_start.isoformat()) }}">{{ cell.label }}</a>
+              {% endif %}
+            {% else %}
+            &mdash;
+            {% endif %}
+          </td>
+          {% endfor %}
+          <td>{{ row.previous_period_total }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

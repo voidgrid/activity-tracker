@@ -158,14 +158,7 @@ def test_status_activities_never_appear_as_rollup_bars(
     assert b"Status" not in response.data
 
 
-def test_insights_view_no_data(client, seed_categories, seed_status_category):
-    response = client.get("/insights")
-
-    assert response.status_code == 200
-    assert b"No" in response.data
-
-
-def test_insights_view_shows_pattern_grid(client, seed_categories, seed_status_category):
+def test_insights_view_shows_symptom_grid(client, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     next_day = DAY + datetime.timedelta(days=1)
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
@@ -174,15 +167,15 @@ def test_insights_view_shows_pattern_grid(client, seed_categories, seed_status_c
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"Did too much" in response.data
     assert b"Wanted to go back to bed" in response.data
-    assert next_day.strftime("%b %-d, %Y").encode() in response.data
+    assert b"Did too much" in response.data
+    assert DAY.strftime("%b %-d, %Y").encode() in response.data
 
 
-def test_insights_view_pattern_grid_marks_unmatched_day(client, seed_categories, seed_status_category):
+def test_insights_view_symptom_grid_marks_unmatched_day(client, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
-    # did_too_much checked with no follow-up the next day
-    client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
+    # bed checked with no did_too_much the day before
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
 
     response = client.get("/insights")
 
@@ -190,9 +183,54 @@ def test_insights_view_pattern_grid_marks_unmatched_day(client, seed_categories,
     assert "&mdash;".encode() in response.data
 
 
-def test_insights_view_shows_streaks_and_weekday_frequency(
+def test_insights_view_symptom_grid_shows_previous_day_total(
     client, seed_categories, seed_status_category
 ):
+    morning_routine = seed_categories["home"].activities[0]
+    bed, did_too_much = seed_status_category.activities
+    client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
+    client.post(
+        f"/entry/{(DAY + datetime.timedelta(days=1)).isoformat()}/activities/{bed.id}/toggle"
+    )
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b">1<" in response.data
+
+
+def test_insights_view_no_data(client, seed_categories, seed_status_category):
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"No symptom has been checked yet." in response.data
+
+
+def test_insights_view_invalid_granularity_is_404(client, seed_categories, seed_status_category):
+    response = client.get("/insights?granularity=year")
+
+    assert response.status_code == 404
+
+
+def test_insights_view_week_granularity(client, seed_categories, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get("/insights?granularity=week")
+
+    assert response.status_code == 200
+
+
+def test_insights_view_month_granularity(client, seed_categories, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+
+    response = client.get("/insights?granularity=month")
+
+    assert response.status_code == 200
+
+
+def test_insights_view_shows_streaks(client, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
 
@@ -200,19 +238,4 @@ def test_insights_view_shows_streaks_and_weekday_frequency(
 
     assert response.status_code == 200
     assert b"Streaks" in response.data
-    assert b"Day-of-week frequency" in response.data
     assert b"Did too much" in response.data
-
-
-def test_insights_view_shows_previous_day_totals(client, seed_categories, seed_status_category):
-    morning_routine = seed_categories["home"].activities[0]
-    _, did_too_much = seed_status_category.activities
-    next_day = DAY + datetime.timedelta(days=1)
-    client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
-    client.post(f"/entry/{next_day.isoformat()}/activities/{did_too_much.id}/toggle")
-
-    response = client.get("/insights")
-
-    assert response.status_code == 200
-    assert b"Previous-day totals" in response.data
-    assert b"previous day total: 1 point" in response.data

@@ -2,16 +2,14 @@ import datetime
 
 from activity_tracker.models import Entry
 from activity_tracker.rollups import (
-    PatternGridRow,
+    SymptomGridCell,
     aggregate_categories,
     get_day_status_colors,
     get_day_summary,
-    get_pattern_grids,
     get_range_status_colors,
     get_range_summaries,
-    get_status_previous_day_totals,
     get_status_streaks,
-    get_status_weekday_frequency,
+    get_symptom_grids,
     total_score,
 )
 
@@ -137,67 +135,136 @@ def test_get_range_status_colors_omits_days_with_nothing_checked(db_session, see
     assert result == {DAY: ["#80ffd9"]}
 
 
-def test_get_pattern_grids_groups_by_lead_in_with_per_pair_columns(db_session, seed_status_category):
+def test_get_symptom_grids_groups_by_symptom_with_per_lead_in_columns(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
-    day1 = datetime.date(2026, 7, 1)
-    day2 = datetime.date(2026, 7, 5)  # did_too_much with no follow-up
-    day3 = datetime.date(2026, 7, 10)
+    day1 = datetime.date(2026, 7, 2)
+    day2 = datetime.date(2026, 7, 6)  # bed with no preceding did_too_much
+    day3 = datetime.date(2026, 7, 11)
     db_session.add_all(
         [
-            Entry(activity=did_too_much, entry_date=day1),
-            Entry(activity=did_too_much, entry_date=day2),
-            Entry(activity=did_too_much, entry_date=day3),
-            Entry(activity=bed, entry_date=day1 + datetime.timedelta(days=1)),
-            Entry(activity=bed, entry_date=day3 + datetime.timedelta(days=1)),
+            Entry(activity=did_too_much, entry_date=day1 - datetime.timedelta(days=1)),
+            Entry(activity=did_too_much, entry_date=day3 - datetime.timedelta(days=1)),
+            Entry(activity=bed, entry_date=day1),
+            Entry(activity=bed, entry_date=day2),
+            Entry(activity=bed, entry_date=day3),
         ]
     )
     db_session.commit()
 
-    [grid] = get_pattern_grids(
+    [grid] = get_symptom_grids(
         db_session, [("Did too much", "Wanted to go back to bed")]
     )
 
-    assert grid.lead_in_name == "Did too much"
-    assert grid.follow_up_names == ["Wanted to go back to bed"]
-    assert grid.rows == [
-        PatternGridRow(day=day1, follow_up_days=[day1 + datetime.timedelta(days=1)]),
-        PatternGridRow(day=day2, follow_up_days=[None]),
-        PatternGridRow(day=day3, follow_up_days=[day3 + datetime.timedelta(days=1)]),
-    ]
+    assert grid.symptom_name == "Wanted to go back to bed"
+    assert grid.action_names == ["Did too much"]
+    assert [r.period_start for r in grid.rows] == [day1, day2, day3]
+    [cell1], [cell2], [cell3] = (r.action_cells for r in grid.rows)
+    assert cell1 == SymptomGridCell(occurred=True, period_start=day1 - datetime.timedelta(days=1), label=(day1 - datetime.timedelta(days=1)).strftime("%b %-d, %Y"))
+    assert cell2 == SymptomGridCell(occurred=False, period_start=None, label=None)
+    assert cell3.occurred is True
 
 
-def test_get_pattern_grids_multiple_follow_ups_share_one_grid(db_session, seed_status_category):
+def test_get_symptom_grids_multiple_lead_ins_share_one_grid(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
-    day = datetime.date(2026, 7, 1)
+    day = datetime.date(2026, 7, 2)
     db_session.add_all(
         [
-            Entry(activity=did_too_much, entry_date=day),
-            Entry(activity=bed, entry_date=day + datetime.timedelta(days=1)),
+            Entry(activity=did_too_much, entry_date=day - datetime.timedelta(days=1)),
+            Entry(activity=bed, entry_date=day),
         ]
     )
     db_session.commit()
 
-    grids = get_pattern_grids(
+    grids = get_symptom_grids(
         db_session,
         [
             ("Did too much", "Wanted to go back to bed"),
-            ("Did too much", "Headache"),
+            ("Took Edible", "Wanted to go back to bed"),
         ],
     )
 
     assert len(grids) == 1
     [grid] = grids
-    assert grid.follow_up_names == ["Wanted to go back to bed", "Headache"]
+    assert grid.action_names == ["Did too much", "Took Edible"]
     [row] = grid.rows
-    assert row.follow_up_days == [day + datetime.timedelta(days=1), None]
+    assert [c.occurred for c in row.action_cells] == [True, False]
 
 
-def test_get_pattern_grids_omits_lead_in_with_no_checked_days(db_session, seed_status_category):
-    assert get_pattern_grids(db_session, [("Did too much", "Wanted to go back to bed")]) == []
+def test_get_symptom_grids_omits_symptom_with_no_checked_days(db_session, seed_status_category):
+    assert get_symptom_grids(db_session, [("Did too much", "Wanted to go back to bed")]) == []
 
 
-def test_get_pattern_grids_unknown_lead_in_name(db_session, seed_status_category):
-    assert get_pattern_grids(db_session, [("Nonexistent", "Wanted to go back to bed")]) == []
+def test_get_symptom_grids_unknown_symptom_name(db_session, seed_status_category):
+    assert get_symptom_grids(db_session, [("Did too much", "Nonexistent")]) == []
+
+
+def test_get_symptom_grids_previous_day_total_uses_scored_categories(
+    db_session, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    db_session.add_all(
+        [
+            Entry(activity=morning_routine, entry_date=day - datetime.timedelta(days=1)),
+            Entry(activity=bed, entry_date=day),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_symptom_grids(db_session, [("Did too much", "Wanted to go back to bed")])
+
+    [row] = grid.rows
+    assert row.previous_period_total == 1
+
+
+def test_get_symptom_grids_week_granularity_aggregates_rows(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    # Both Wed 2026-07-01 and Fri 2026-07-03 fall in the same Monday-start week.
+    day1 = datetime.date(2026, 7, 1)
+    day2 = datetime.date(2026, 7, 3)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day1),
+            Entry(activity=bed, entry_date=day2),
+            # falls in the week before day1's week
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 24)),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_symptom_grids(
+        db_session, [("Did too much", "Wanted to go back to bed")], granularity="week", week_start=0
+    )
+
+    assert len(grid.rows) == 1
+    [row] = grid.rows
+    assert row.period_start == datetime.date(2026, 6, 29)  # the Monday of that week
+    [cell] = row.action_cells
+    assert cell.occurred is True
+
+
+def test_get_symptom_grids_month_granularity_aggregates_rows(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=datetime.date(2026, 7, 5)),
+            Entry(activity=bed, entry_date=datetime.date(2026, 7, 20)),
+            Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 15)),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_symptom_grids(
+        db_session, [("Did too much", "Wanted to go back to bed")], granularity="month"
+    )
+
+    assert len(grid.rows) == 1
+    [row] = grid.rows
+    assert row.period_start == datetime.date(2026, 7, 1)
+    [cell] = row.action_cells
+    assert cell.occurred is True
+    assert cell.period_start == datetime.date(2026, 6, 1)
 
 
 def test_get_status_streaks_no_entries(db_session, seed_status_category):
@@ -243,80 +310,3 @@ def test_get_status_streaks_current_run_ending_today(db_session, seed_status_cat
     assert result.current_run_days == 2
 
 
-def test_get_status_weekday_frequency_includes_activities_with_no_entries(
-    db_session, seed_status_category
-):
-    results = get_status_weekday_frequency(db_session)
-
-    assert [r.activity_name for r in results] == ["Wanted to go back to bed", "Did too much"]
-    assert all(r.total == 0 for r in results)
-    assert all(d.count == 0 for r in results for d in r.days)
-
-
-def test_get_status_weekday_frequency_counts_by_weekday(db_session, seed_status_category):
-    _, did_too_much = seed_status_category.activities
-    db_session.add_all(
-        [
-            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 1)),  # Wed
-            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 2)),  # Thu
-            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 3)),  # Fri
-            Entry(activity=did_too_much, entry_date=datetime.date(2026, 7, 10)),  # Fri
-        ]
-    )
-    db_session.commit()
-
-    results = get_status_weekday_frequency(db_session, week_start=0)
-    result = next(r for r in results if r.activity_name == "Did too much")
-
-    assert result.color == "#ba6ffc"
-    assert result.total == 4
-    counts = {d.label: d.count for d in result.days}
-    assert counts == {"Mon": 0, "Tue": 0, "Wed": 1, "Thu": 1, "Fri": 2, "Sat": 0, "Sun": 0}
-    assert [d.label for d in result.days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
-
-def test_get_status_previous_day_totals_no_entries(db_session, seed_status_category):
-    assert get_status_previous_day_totals(db_session) == []
-
-
-def test_get_status_previous_day_totals_uses_prior_day_score(
-    db_session, seed_categories, seed_status_category
-):
-    morning_routine = seed_categories["home"].activities[0]
-    _, did_too_much = seed_status_category.activities
-    db_session.add_all(
-        [
-            Entry(activity=morning_routine, entry_date=DAY),
-            Entry(activity=did_too_much, entry_date=DAY + datetime.timedelta(days=1)),
-        ]
-    )
-    db_session.commit()
-
-    [result] = get_status_previous_day_totals(db_session)
-
-    assert result.activity_name == "Did too much"
-    assert result.color == "#ba6ffc"
-    [entry] = result.entries
-    assert entry.day == DAY + datetime.timedelta(days=1)
-    assert entry.previous_day_total == 1
-
-
-def test_get_status_previous_day_totals_orders_entries_chronologically(
-    db_session, seed_categories, seed_status_category
-):
-    morning_routine = seed_categories["home"].activities[0]
-    _, did_too_much = seed_status_category.activities
-    later_day = DAY + datetime.timedelta(days=5)
-    db_session.add_all(
-        [
-            Entry(activity=morning_routine, entry_date=later_day - datetime.timedelta(days=1)),
-            Entry(activity=did_too_much, entry_date=DAY),
-            Entry(activity=did_too_much, entry_date=later_day),
-        ]
-    )
-    db_session.commit()
-
-    [result] = get_status_previous_day_totals(db_session)
-
-    assert [e.day for e in result.entries] == [DAY, later_day]
-    assert [e.previous_day_total for e in result.entries] == [0, 1]

@@ -127,64 +127,155 @@ def get_day_status_colors(session: Session, day: datetime.date) -> list[str]:
     return get_range_status_colors(session, day, day).get(day, [])
 
 
-@dataclass
-class PatternGridRow:
-    day: datetime.date
-    # aligned with PatternGrid.follow_up_names — the next day's date if that
-    # follow-up was checked then, else None.
-    follow_up_days: list[datetime.date | None]
+def week_bounds(day: datetime.date, week_start: int) -> tuple[datetime.date, datetime.date]:
+    """The (Monday-equivalent start, end) of the week containing `day`, per
+    week_start (0=Monday..6=Sunday, matches Config.WEEK_START)."""
+    offset = (day.weekday() - week_start) % 7
+    start = day - datetime.timedelta(days=offset)
+    return start, start + datetime.timedelta(days=6)
+
+
+def month_bounds(year: int, month: int) -> tuple[datetime.date, datetime.date]:
+    start = datetime.date(year, month, 1)
+    return start, datetime.date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _period_bounds(
+    period_start: datetime.date, granularity: str, week_start: int
+) -> tuple[datetime.date, datetime.date]:
+    if granularity == "day":
+        return period_start, period_start
+    if granularity == "week":
+        return week_bounds(period_start, week_start)
+    return month_bounds(period_start.year, period_start.month)
+
+
+def _previous_period_start(
+    period_start: datetime.date, granularity: str
+) -> datetime.date:
+    if granularity == "day":
+        return period_start - datetime.timedelta(days=1)
+    if granularity == "week":
+        return period_start - datetime.timedelta(days=7)
+    year, month = (period_start.year - 1, 12) if period_start.month == 1 else (period_start.year, period_start.month - 1)
+    return datetime.date(year, month, 1)
+
+
+def _period_label(period_start: datetime.date, granularity: str, week_start: int) -> str:
+    if granularity == "day":
+        return period_start.strftime("%b %-d, %Y")
+    if granularity == "week":
+        _, end = week_bounds(period_start, week_start)
+        if period_start.month == end.month:
+            return f"{period_start.strftime('%b %-d')}–{end.strftime('%-d, %Y')}"
+        return f"{period_start.strftime('%b %-d')} – {end.strftime('%b %-d, %Y')}"
+    return period_start.strftime("%B %Y")
+
+
+def _period_starts_for_days(
+    days: list[datetime.date], granularity: str, week_start: int
+) -> list[datetime.date]:
+    """Distinct period-start dates (ascending) covering the given days."""
+    if granularity == "day":
+        return sorted(set(days))
+    if granularity == "week":
+        starts = {week_bounds(d, week_start)[0] for d in days}
+    else:
+        starts = {datetime.date(d.year, d.month, 1) for d in days}
+    return sorted(starts)
 
 
 @dataclass
-class PatternGrid:
-    lead_in_name: str
-    follow_up_names: list[str]
-    rows: list[PatternGridRow]
+class SymptomGridCell:
+    occurred: bool
+    # set iff occurred: the anchor date of the previous period this action
+    # was checked in, for building a link (day/week/month view as appropriate).
+    period_start: datetime.date | None
+    label: str | None
 
 
-def get_pattern_grids(
-    session: Session, pairs: list[tuple[str, str]]
-) -> list[PatternGrid]:
-    """Group day-after pattern pairs by their lead-in activity: one grid per
-    lead-in, one row per day it was checked, one column per follow-up activity
-    it's compared against, cell = the next day's date if that follow-up was
-    checked then, else None. Lead-ins with no checked days are omitted. Grid
+@dataclass
+class SymptomGridRow:
+    period_start: datetime.date
+    label: str
+    action_cells: list[SymptomGridCell]  # aligned with SymptomGrid.action_names
+    previous_period_total: int
+
+
+@dataclass
+class SymptomGrid:
+    symptom_name: str
+    action_names: list[str]
+    rows: list[SymptomGridRow]
+
+
+def get_symptom_grids(
+    session: Session,
+    pairs: list[tuple[str, str]],
+    granularity: str = "day",
+    week_start: int = 0,
+) -> list[SymptomGrid]:
+    """Group day-after pattern pairs (lead_in_name, symptom_name) by symptom:
+    one grid per symptom, one row per period it was checked in, one column per
+    lead-in activity compared against it. A cell is set when that lead-in was
+    checked at all during the period immediately before the row's period
+    (previous day/week/month, matching `granularity`), linking to that
+    previous period. Each row also carries the previous period's total score
+    (scored categories only). Symptoms with no checked days are omitted. Grid
     and column order follow first appearance in `pairs`."""
-    follow_up_names_by_lead_in: dict[str, list[str]] = {}
-    for lead_in_name, follow_up_name in pairs:
-        follow_up_names_by_lead_in.setdefault(lead_in_name, []).append(follow_up_name)
+    lead_in_names_by_symptom: dict[str, list[str]] = {}
+    for lead_in_name, symptom_name in pairs:
+        lead_in_names_by_symptom.setdefault(symptom_name, []).append(lead_in_name)
 
     grids = []
-    for lead_in_name, follow_up_names in follow_up_names_by_lead_in.items():
-        lead_in = session.scalar(select(Activity).where(Activity.name == lead_in_name))
-        if lead_in is None:
+    for symptom_name, lead_in_names in lead_in_names_by_symptom.items():
+        symptom = session.scalar(select(Activity).where(Activity.name == symptom_name))
+        if symptom is None:
             continue
         checked_days = sorted(
-            session.scalars(select(Entry.entry_date).where(Entry.activity_id == lead_in.id))
+            session.scalars(select(Entry.entry_date).where(Entry.activity_id == symptom.id))
         )
         if not checked_days:
             continue
 
-        follow_up_day_sets = []
-        for follow_up_name in follow_up_names:
-            follow_up = session.scalar(select(Activity).where(Activity.name == follow_up_name))
+        lead_in_day_sets = []
+        for lead_in_name in lead_in_names:
+            lead_in = session.scalar(select(Activity).where(Activity.name == lead_in_name))
             days = (
-                set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == follow_up.id)))
-                if follow_up is not None
+                set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == lead_in.id)))
+                if lead_in is not None
                 else set()
             )
-            follow_up_day_sets.append(days)
+            lead_in_day_sets.append(days)
 
         rows = []
-        for day in checked_days:
-            next_day = day + datetime.timedelta(days=1)
+        for period_start in _period_starts_for_days(checked_days, granularity, week_start):
+            prev_start = _previous_period_start(period_start, granularity)
+            prev_range_start, prev_range_end = _period_bounds(prev_start, granularity, week_start)
+
+            cells = []
+            for days in lead_in_day_sets:
+                occurred = any(prev_range_start <= d <= prev_range_end for d in days)
+                cells.append(
+                    SymptomGridCell(
+                        occurred=occurred,
+                        period_start=prev_start if occurred else None,
+                        label=_period_label(prev_start, granularity, week_start) if occurred else None,
+                    )
+                )
+
+            previous_period_total = total_score(
+                get_range_summaries(session, prev_range_start, prev_range_end)
+            )
             rows.append(
-                PatternGridRow(
-                    day=day,
-                    follow_up_days=[next_day if next_day in days else None for days in follow_up_day_sets],
+                SymptomGridRow(
+                    period_start=period_start,
+                    label=_period_label(period_start, granularity, week_start),
+                    action_cells=cells,
+                    previous_period_total=previous_period_total,
                 )
             )
-        grids.append(PatternGrid(lead_in_name=lead_in_name, follow_up_names=follow_up_names, rows=rows))
+        grids.append(SymptomGrid(symptom_name=symptom_name, action_names=lead_in_names, rows=rows))
     return grids
 
 
@@ -245,90 +336,6 @@ def get_status_streaks(
         )
         if checked_days:
             results.append(_streak_result(activity.name, checked_days, today))
-    return results
-
-
-@dataclass
-class WeekdayCount:
-    label: str
-    count: int
-
-
-@dataclass
-class WeekdayFrequency:
-    activity_name: str
-    color: str | None
-    total: int
-    days: list[WeekdayCount]  # 7 entries, starting at week_start
-
-
-def get_status_weekday_frequency(
-    session: Session, week_start: int = 0
-) -> list[WeekdayFrequency]:
-    """How often each status activity has been checked on each day of the week,
-    ordered starting at week_start (0=Monday..6=Sunday, matches Config.WEEK_START).
-    Every status activity is included, even ones with zero entries so far."""
-    results = []
-    for activity in _ordered_status_activities(session):
-        entry_days = session.scalars(
-            select(Entry.entry_date).where(Entry.activity_id == activity.id)
-        ).all()
-        raw_counts = [0] * 7
-        for d in entry_days:
-            raw_counts[d.weekday()] += 1
-        ordered_days = [
-            WeekdayCount(
-                label=calendar.day_abbr[(week_start + i) % 7],
-                count=raw_counts[(week_start + i) % 7],
-            )
-            for i in range(7)
-        ]
-        results.append(
-            WeekdayFrequency(
-                activity_name=activity.name,
-                color=activity.status_color,
-                total=len(entry_days),
-                days=ordered_days,
-            )
-        )
-    return results
-
-
-@dataclass
-class StatusDayTotal:
-    day: datetime.date
-    previous_day_total: int
-
-
-@dataclass
-class StatusPreviousDayTotals:
-    activity_name: str
-    color: str | None
-    entries: list[StatusDayTotal]
-
-
-def get_status_previous_day_totals(session: Session) -> list[StatusPreviousDayTotals]:
-    """For each status activity that has at least one checked day, every date
-    it was checked alongside the total score (scored categories only) from the
-    day before. Order matches category/activity sort order; entries within an
-    activity are chronological."""
-    results = []
-    for activity in _ordered_status_activities(session):
-        checked_days = sorted(
-            session.scalars(select(Entry.entry_date).where(Entry.activity_id == activity.id))
-        )
-        if not checked_days:
-            continue
-        entries = [
-            StatusDayTotal(
-                day=day,
-                previous_day_total=get_day_summary(session, day - datetime.timedelta(days=1)).total_score,
-            )
-            for day in checked_days
-        ]
-        results.append(
-            StatusPreviousDayTotals(activity_name=activity.name, color=activity.status_color, entries=entries)
-        )
     return results
 
 
