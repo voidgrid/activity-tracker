@@ -1,0 +1,107 @@
+<div id="insight-rules-list">
+  {% if not insights %}
+  <p class="empty-state">No insights defined yet — create one below.</p>
+  {% endif %}
+
+  {% for insight in insights %}
+  <section class="insight-card">
+    <h2>{{ insight.name }}</h2>
+    <p class="empty-state">Focus activity: {{ insight.focus_activity.name }}</p>
+
+    {% if insight.rules %}
+    <div class="insight-grid-wrap">
+      <table class="insight-grid">
+        <thead>
+          <tr>
+            <th scope="col">Predictor</th>
+            <th scope="col">Direction</th>
+            <th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rule in insight.rules %}
+          <tr>
+            <td>{{ rule.predictor_activity.name }}</td>
+            <td>{{ "Day before" if rule.direction == "before" else "Day after" }}</td>
+            <td>
+              <button
+                type="button"
+                class="insight-rule-delete"
+                hx-post="{{ url_for('delete_insight_rule', insight_id=insight.id, rule_id=rule.id) }}"
+                hx-target="#insight-rules-list"
+                hx-swap="outerHTML"
+              >Delete</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <form
+      class="insight-rule-form"
+      hx-post="{{ url_for('create_insight_rule', insight_id=insight.id) }}"
+      hx-target="#insight-rules-list"
+      hx-swap="outerHTML"
+    >
+      <label>
+        Predictor
+        <select name="predictor_activity_id" required>
+          {% for category in categories %}
+          <optgroup label="{{ category.name }}">
+            {% for activity in category.activities if activity.is_active %}
+            <option value="{{ activity.id }}">{{ activity.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Direction
+        <select name="direction" required>
+          <option value="before">day before {{ insight.focus_activity.name }}</option>
+          <option value="after">day after {{ insight.focus_activity.name }}</option>
+        </select>
+      </label>
+      <button type="submit">Add leg</button>
+    </form>
+
+    <button
+      type="button"
+      class="insight-rule-delete"
+      hx-post="{{ url_for('delete_insight', insight_id=insight.id) }}"
+      hx-target="#insight-rules-list"
+      hx-swap="outerHTML"
+    >Delete this insight</button>
+  </section>
+  {% endfor %}
+
+  <section class="insight-card">
+    <h2>Create insight</h2>
+    <form
+      class="insight-rule-form"
+      hx-post="{{ url_for('create_insight') }}"
+      hx-target="#insight-rules-list"
+      hx-swap="outerHTML"
+    >
+      <label>
+        Name
+        <input type="text" name="name" required placeholder="took edible &rarr; headache &larr; wanted to go back to sleep">
+      </label>
+      <label>
+        Focus activity
+        <select name="focus_activity_id" required>
+          {% for category in categories %}
+          <optgroup label="{{ category.name }}">
+            {% for activity in category.activities if activity.is_active %}
+            <option value="{{ activity.id }}">{{ activity.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Create insight</button>
+    </form>
+  </section>
+</div>

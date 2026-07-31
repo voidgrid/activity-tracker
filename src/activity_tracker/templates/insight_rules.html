@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Insight Rules — Activity Tracker{% endblock %}
+{% block content %}
+<h1>Insight Rules</h1>
+<p class="empty-state">Define what shows up on <a href="{{ url_for('insights_view') }}">Insights</a>. Each insight has a name you choose, a focus activity (the days it's checked become rows), and one or more legs — other activities checked the day before or after the focus activity.</p>
+{% include "_insight_rules_list.html" %}
+{% endblock %}

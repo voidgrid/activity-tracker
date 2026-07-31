@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from activity_tracker.models import Activity, Category, Entry
+from activity_tracker.models import Activity, Category, Entry, Insight
 
 
 @dataclass
@@ -175,79 +175,90 @@ def _period_starts_for_days(
 
 
 @dataclass
-class SymptomGridCell:
-    # Number of the row's period's symptom-check days where the action was
-    # checked the literal day before. At day granularity this is always 0 or
-    # 1; at week/month it can be higher (aggregated across each such day).
+class InsightGridCell:
+    # Number of the row's period's target-check days where the predictor was
+    # checked on the offset day implied by the rule's direction (the literal
+    # day before, or the literal day after). At day granularity this is
+    # always 0 or 1; at week/month it can be higher (aggregated across each
+    # such day).
     count: int
     # set only at day granularity, when count == 1: the single matched
-    # previous date, for building a link. Aggregated week/month counts don't
+    # offset date, for building a link. Aggregated week/month counts don't
     # correspond to one date, so this is None there.
     matched_day: datetime.date | None
     label: str | None
 
 
 @dataclass
-class SymptomGridRow:
+class InsightGridRow:
     period_start: datetime.date
     label: str
-    action_cells: list[SymptomGridCell]  # aligned with SymptomGrid.action_names
-    # Only populated at day granularity — see get_symptom_grids docstring.
+    predictor_cells: list[InsightGridCell]  # aligned with InsightGrid.predictor_labels
+    # Only populated at day granularity — see get_insight_grids docstring.
     previous_day_total: int | None
 
 
 @dataclass
-class SymptomGrid:
-    symptom_name: str
-    action_names: list[str]
-    rows: list[SymptomGridRow]
+class InsightGrid:
+    name: str
+    predictor_labels: list[str]
+    rows: list[InsightGridRow]
 
 
-def get_symptom_grids(
+def get_insight_grids(
     session: Session,
-    symptom_names: list[str],
-    action_names: list[str],
+    insights: list[Insight],
     granularity: str = "day",
     week_start: int = 0,
-) -> list[SymptomGrid]:
-    """One grid per symptom (in `symptom_names` order), one row per period,
-    one column per action in `action_names` (every action is compared against
-    every symptom). A cell counts how many of the row's period's
-    symptom-check days had that action checked the literal day before — at
-    day granularity this degrades to 0 or 1 (matching the single day), at
-    week/month it aggregates across every matching day in the period, rather
-    than comparing to the *previous* period as a whole (which doesn't tell
+) -> list[InsightGrid]:
+    """One grid per `Insight` (in `insights` order — pass them pre-sorted by
+    `sort_order`), one row per period, one column per leg (`InsightRule`)
+    attached to that insight. `grid.name` is the insight's own user-chosen
+    name, not derived from any activity. Rows are the insight's
+    `focus_activity`'s checked days. A leg's column label is "{predictor
+    name} (day before)" or "(day after)" depending on its `direction`, so the
+    same predictor can appear twice under one insight with different
+    directions. A cell counts how many of the row's period's focus-check days
+    had that leg's predictor checked on the offset day implied by its
+    direction ("before" -> day - 1, "after" -> day + 1) — at day granularity
+    this degrades to 0 or 1 (matching the single day), at week/month it
+    aggregates across every matching day in the period, rather than
+    comparing to the *previous*/*next* period as a whole (which doesn't tell
     you which days of the week/month actually matched). At day granularity,
-    every day the symptom was checked gets a row, correlated or not (a
-    mismatch is still useful there — see the "—" cells). At week/month
+    every day the focus activity was checked gets a row, correlated or not
+    (a mismatch is still useful there — see the "—" cells). At week/month
     granularity, a period only gets a row if it contains *some* correlation
-    (at least one action's count > 0 for that period) — periods where the
-    symptom fired with nothing preceding any action are dropped rather than
-    padded out with all-zero rows; a period that does get a row can still
-    show 0 in some of its columns, just not all of them. Day rows also carry
-    the previous day's total score (scored categories only) — week/month
-    rows don't, since "previous week/month total" isn't a meaningful
-    reflection of these per-day matches. A grid is always produced for every
-    symptom, even ones with zero checked days (empty `rows`), so nothing
-    silently drops off the page."""
+    (at least one leg's count > 0 for that period) — periods where the focus
+    activity fired with nothing correlating on any leg are dropped rather
+    than padded out with all-zero rows; a period that does get a row can
+    still show 0 in some of its columns, just not all of them. Day rows also
+    carry the previous day's total score (scored categories only) —
+    week/month rows don't, since "previous week/month total" isn't a
+    meaningful reflection of these per-day matches. Every `Insight` passed in
+    produces a grid (even with empty legs/rows) — the caller decides which
+    insights to show."""
     grids = []
-    for symptom_name in symptom_names:
-        symptom = session.scalar(select(Activity).where(Activity.name == symptom_name))
-        checked_days = (
-            sorted(session.scalars(select(Entry.entry_date).where(Entry.activity_id == symptom.id)))
-            if symptom is not None
-            else []
+    for insight in insights:
+        focus_id = insight.focus_activity_id
+        checked_days = sorted(
+            session.scalars(select(Entry.entry_date).where(Entry.activity_id == focus_id))
         )
 
-        action_day_sets = []
-        for action_name in action_names:
-            action = session.scalar(select(Activity).where(Activity.name == action_name))
-            days = (
-                set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == action.id)))
-                if action is not None
-                else set()
+        predictor_labels = []
+        offsets = []
+        predictor_day_sets = []
+        for rule in sorted(insight.rules, key=lambda r: r.sort_order):
+            predictor = session.get(Activity, rule.predictor_activity_id)
+            days = set(
+                session.scalars(
+                    select(Entry.entry_date).where(Entry.activity_id == rule.predictor_activity_id)
+                )
             )
-            action_day_sets.append(days)
+            offset = -1 if rule.direction == "before" else 1
+            suffix = "day before" if rule.direction == "before" else "day after"
+            predictor_labels.append(f"{predictor.name} ({suffix})" if predictor else f"? ({suffix})")
+            offsets.append(offset)
+            predictor_day_sets.append(days)
 
         rows = []
         for period_start in _period_starts_for_days(checked_days, granularity, week_start):
@@ -255,16 +266,16 @@ def get_symptom_grids(
             days_in_period = [d for d in checked_days if range_start <= d <= range_end]
 
             cells = []
-            for days in action_day_sets:
-                matched_prev_days = [
-                    d - datetime.timedelta(days=1)
+            for offset, days in zip(offsets, predictor_day_sets):
+                matched_offset_days = [
+                    d + datetime.timedelta(days=offset)
                     for d in days_in_period
-                    if (d - datetime.timedelta(days=1)) in days
+                    if (d + datetime.timedelta(days=offset)) in days
                 ]
-                single_day = matched_prev_days[0] if granularity == "day" and matched_prev_days else None
+                single_day = matched_offset_days[0] if granularity == "day" and matched_offset_days else None
                 cells.append(
-                    SymptomGridCell(
-                        count=len(matched_prev_days),
+                    InsightGridCell(
+                        count=len(matched_offset_days),
                         matched_day=single_day,
                         label=_period_label(single_day, "day", week_start) if single_day else None,
                     )
@@ -279,14 +290,20 @@ def get_symptom_grids(
                 continue
 
             rows.append(
-                SymptomGridRow(
+                InsightGridRow(
                     period_start=period_start,
                     label=_period_label(period_start, granularity, week_start),
-                    action_cells=cells,
+                    predictor_cells=cells,
                     previous_day_total=previous_day_total,
                 )
             )
-        grids.append(SymptomGrid(symptom_name=symptom_name, action_names=action_names, rows=rows))
+        grids.append(
+            InsightGrid(
+                name=insight.name,
+                predictor_labels=predictor_labels,
+                rows=rows,
+            )
+        )
     return grids
 
 

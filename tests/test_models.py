@@ -3,7 +3,7 @@ import datetime
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from activity_tracker.models import Activity, Category, Entry
+from activity_tracker.models import Activity, Category, Entry, Insight, InsightRule
 
 
 def test_create_category_with_activities(db_session):
@@ -47,3 +47,69 @@ def test_entry_unique_per_activity_date(db_session):
     db_session.add(Entry(activity=activity, entry_date=entry_date))
     with pytest.raises(IntegrityError):
         db_session.commit()
+
+
+def _seed_status_activities(db_session):
+    category = Category(name="Status", sort_order=0, is_status=True)
+    focus = Activity(name="Wanted to go back to bed", score=0, sort_order=0)
+    predictor = Activity(name="Did too much", score=0, sort_order=1)
+    category.activities.extend([focus, predictor])
+    db_session.add(category)
+    db_session.commit()
+    return focus, predictor
+
+
+def test_insight_unique_name(db_session):
+    focus, _ = _seed_status_activities(db_session)
+
+    db_session.add(Insight(name="My Insight", focus_activity_id=focus.id))
+    db_session.commit()
+
+    db_session.add(Insight(name="My Insight", focus_activity_id=focus.id))
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+
+
+def test_insight_rule_unique_per_insight_predictor_direction(db_session):
+    focus, predictor = _seed_status_activities(db_session)
+    insight = Insight(name="My Insight", focus_activity_id=focus.id)
+    db_session.add(insight)
+    db_session.commit()
+
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+        )
+    )
+    db_session.commit()
+
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+
+
+def test_deleting_insight_cascades_to_its_rules(db_session):
+    focus, predictor = _seed_status_activities(db_session)
+    insight = Insight(name="My Insight", focus_activity_id=focus.id)
+    insight.rules.append(
+        InsightRule(
+            target_activity_id=focus.id, predictor_activity_id=predictor.id, direction="before"
+        )
+    )
+    db_session.add(insight)
+    db_session.commit()
+
+    db_session.delete(insight)
+    db_session.commit()
+
+    assert db_session.query(InsightRule).count() == 0

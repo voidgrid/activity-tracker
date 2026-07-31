@@ -2,6 +2,7 @@
 {% block title %}Insights — Activity Tracker{% endblock %}
 {% block content %}
 <h1>Insights</h1>
+<p class="empty-state"><a href="{{ url_for('insight_rules_view') }}">Manage what's compared to what &rarr;</a></p>
 
 <nav class="compare-switch">
   <a href="{{ url_for('insights_view', granularity='day') }}"{% if granularity == 'day' %} class="active"{% endif %}>Day</a>
@@ -9,8 +10,8 @@
   <a href="{{ url_for('insights_view', granularity='month') }}"{% if granularity == 'month' %} class="active"{% endif %}>Month</a>
 </nav>
 
-{% for grid in symptom_grids %}
-{% include "_insight_symptom_grid.html" %}
+{% for grid in insight_grids %}
+{% include "_insight_grid.html" %}
 {% endfor %}
 
 {% include "_insight_streaks.html" %}

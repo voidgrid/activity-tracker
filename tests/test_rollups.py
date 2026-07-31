@@ -1,17 +1,37 @@
 import datetime
 
-from activity_tracker.models import Entry
+from activity_tracker.models import Entry, Insight, InsightRule
 from activity_tracker.rollups import (
-    SymptomGridCell,
+    InsightGridCell,
     aggregate_categories,
     get_day_status_colors,
     get_day_summary,
+    get_insight_grids,
     get_range_status_colors,
     get_range_summaries,
     get_status_streaks,
-    get_symptom_grids,
     total_score,
 )
+
+
+def _insight(name, focus, legs=(), sort_order=0):
+    """legs: iterable of (predictor_activity, direction) tuples."""
+    insight = Insight(name=name, focus_activity_id=focus.id, sort_order=sort_order)
+    for i, (predictor, direction) in enumerate(legs):
+        insight.rules.append(
+            InsightRule(
+                target_activity_id=focus.id,
+                predictor_activity_id=predictor.id,
+                direction=direction,
+                sort_order=i,
+            )
+        )
+    return insight
+
+
+def _all_insights(session):
+    return session.query(Insight).order_by(Insight.sort_order).all()
+
 
 DAY = datetime.date(2026, 7, 17)
 
@@ -135,7 +155,7 @@ def test_get_range_status_colors_omits_days_with_nothing_checked(db_session, see
     assert result == {DAY: ["#80ffd9"]}
 
 
-def test_get_symptom_grids_cross_product_of_symptoms_and_actions(db_session, seed_status_category):
+def test_get_insight_grids_before_direction(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     day1 = datetime.date(2026, 7, 2)
     day2 = datetime.date(2026, 7, 6)  # bed with no preceding did_too_much
@@ -147,54 +167,99 @@ def test_get_symptom_grids_cross_product_of_symptoms_and_actions(db_session, see
             Entry(activity=bed, entry_date=day1),
             Entry(activity=bed, entry_date=day2),
             Entry(activity=bed, entry_date=day3),
+            _insight("Did too much and bed", bed, [(did_too_much, "before")]),
         ]
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"]
-    )
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
 
-    assert grid.symptom_name == "Wanted to go back to bed"
-    assert grid.action_names == ["Did too much"]
+    assert grid.name == "Did too much and bed"
+    assert grid.predictor_labels == ["Did too much (day before)"]
     assert [r.period_start for r in grid.rows] == [day1, day2, day3]
-    [cell1], [cell2], [cell3] = (r.action_cells for r in grid.rows)
-    assert cell1 == SymptomGridCell(count=1, matched_day=day1 - datetime.timedelta(days=1), label=(day1 - datetime.timedelta(days=1)).strftime("%b %-d, %Y"))
-    assert cell2 == SymptomGridCell(count=0, matched_day=None, label=None)
+    [cell1], [cell2], [cell3] = (r.predictor_cells for r in grid.rows)
+    assert cell1 == InsightGridCell(count=1, matched_day=day1 - datetime.timedelta(days=1), label=(day1 - datetime.timedelta(days=1)).strftime("%b %-d, %Y"))
+    assert cell2 == InsightGridCell(count=0, matched_day=None, label=None)
     assert cell3.count == 1
 
 
-def test_get_symptom_grids_every_action_is_a_column_on_every_symptom(db_session, seed_status_category):
+def test_get_insight_grids_after_direction(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=did_too_much, entry_date=day + datetime.timedelta(days=1)),
+            _insight("Bed then did too much", bed, [(did_too_much, "after")]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.predictor_labels == ["Did too much (day after)"]
+    [row] = grid.rows
+    [cell] = row.predictor_cells
+    assert cell.count == 1
+    assert cell.matched_day == day + datetime.timedelta(days=1)
+
+
+def test_get_insight_grids_every_leg_is_a_column(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     day = datetime.date(2026, 7, 2)
     db_session.add_all(
         [
             Entry(activity=did_too_much, entry_date=day - datetime.timedelta(days=1)),
             Entry(activity=bed, entry_date=day),
+            _insight("Bed causes", bed, [(did_too_much, "before"), (bed, "before")]),
         ]
     )
     db_session.commit()
 
-    grids = get_symptom_grids(
-        db_session,
-        ["Wanted to go back to bed", "Headache"],
-        ["Did too much", "Took Edible"],
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.predictor_labels == ["Did too much (day before)", "Wanted to go back to bed (day before)"]
+    [row] = grid.rows
+    assert [c.count for c in row.predictor_cells] == [1, 0]
+
+
+def test_get_insight_grids_produces_a_grid_for_insights_with_no_legs(db_session, seed_status_category):
+    bed, _ = seed_status_category.activities
+    db_session.add(_insight("Bare insight", bed))
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.name == "Bare insight"
+    assert grid.predictor_labels == []
+
+
+def test_get_insight_grids_name_independent_of_focus_activity_name(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    db_session.add(_insight("took edible -> bed", bed, [(did_too_much, "before")]))
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.name == "took edible -> bed"
+
+
+def test_get_insight_grids_one_grid_per_insight_in_sort_order(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    db_session.add_all(
+        [
+            _insight("Second", bed, [(did_too_much, "before")], sort_order=1),
+            _insight("First", bed, [(did_too_much, "after")], sort_order=0),
+        ]
     )
+    db_session.commit()
 
-    assert [g.symptom_name for g in grids] == ["Wanted to go back to bed", "Headache"]
-    assert all(g.action_names == ["Did too much", "Took Edible"] for g in grids)
-    [row] = grids[0].rows
-    assert [c.count for c in row.action_cells] == [1, 0]
+    grids = get_insight_grids(db_session, _all_insights(db_session))
 
-
-def test_get_symptom_grids_always_includes_every_symptom(db_session, seed_status_category):
-    grids = get_symptom_grids(db_session, ["Wanted to go back to bed", "Did too much"], ["Took Edible"])
-
-    assert [g.symptom_name for g in grids] == ["Wanted to go back to bed", "Did too much"]
-    assert all(g.rows == [] for g in grids)
+    assert [g.name for g in grids] == ["First", "Second"]
 
 
-def test_get_symptom_grids_previous_day_total_uses_scored_categories(
+def test_get_insight_grids_previous_day_total_uses_scored_categories(
     db_session, seed_categories, seed_status_category
 ):
     morning_routine = seed_categories["home"].activities[0]
@@ -204,17 +269,18 @@ def test_get_symptom_grids_previous_day_total_uses_scored_categories(
         [
             Entry(activity=morning_routine, entry_date=day - datetime.timedelta(days=1)),
             Entry(activity=bed, entry_date=day),
+            _insight("My Insight", bed, [(did_too_much, "before")]),
         ]
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(db_session, ["Wanted to go back to bed"], ["Did too much"])
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
 
     [row] = grid.rows
     assert row.previous_day_total == 1
 
 
-def test_get_symptom_grids_week_granularity_counts_matching_days_in_the_week(
+def test_get_insight_grids_week_granularity_counts_matching_days_in_the_week(
     db_session, seed_status_category
 ):
     bed, did_too_much = seed_status_category.activities
@@ -229,24 +295,25 @@ def test_get_symptom_grids_week_granularity_counts_matching_days_in_the_week(
             Entry(activity=did_too_much, entry_date=day1 - datetime.timedelta(days=1)),
             # outside the week entirely — must not count
             Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 20)),
+            _insight("My Insight", bed, [(did_too_much, "before")]),
         ]
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="week", week_start=0
+    [grid] = get_insight_grids(
+        db_session, _all_insights(db_session), granularity="week", week_start=0
     )
 
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 6, 29)  # the Monday of that week
     assert row.previous_day_total is None
-    [cell] = row.action_cells
+    [cell] = row.predictor_cells
     assert cell.count == 1
     assert cell.matched_day is None  # aggregated counts don't link to a single date
 
 
-def test_get_symptom_grids_month_granularity_counts_matching_days_in_the_month(
+def test_get_insight_grids_month_granularity_counts_matching_days_in_the_month(
     db_session, seed_status_category
 ):
     bed, did_too_much = seed_status_category.activities
@@ -261,23 +328,22 @@ def test_get_symptom_grids_month_granularity_counts_matching_days_in_the_month(
             # previous month — must not count under the new "literal day
             # before" rule, unlike the old "anywhere in the previous period" one
             Entry(activity=did_too_much, entry_date=datetime.date(2026, 6, 15)),
+            _insight("My Insight", bed, [(did_too_much, "before")]),
         ]
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="month"
-    )
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="month")
 
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 7, 1)
     assert row.previous_day_total is None
-    [cell] = row.action_cells
+    [cell] = row.predictor_cells
     assert cell.count == 2
 
 
-def test_get_symptom_grids_week_granularity_drops_weeks_with_no_correlation(
+def test_get_insight_grids_week_granularity_drops_weeks_with_no_correlation(
     db_session, seed_status_category
 ):
     bed, did_too_much = seed_status_category.activities
@@ -288,47 +354,46 @@ def test_get_symptom_grids_week_granularity_drops_weeks_with_no_correlation(
             Entry(activity=bed, entry_date=matched_week_day),
             Entry(activity=bed, entry_date=unmatched_week_day),
             Entry(activity=did_too_much, entry_date=matched_week_day - datetime.timedelta(days=1)),
+            _insight("My Insight", bed, [(did_too_much, "before")]),
         ]
     )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="week"
-    )
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="week")
 
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 6, 29)
 
 
-def test_get_symptom_grids_month_granularity_drops_months_with_no_correlation(
+def test_get_insight_grids_month_granularity_drops_months_with_no_correlation(
     db_session, seed_status_category
 ):
     bed, did_too_much = seed_status_category.activities
     unmatched_day = datetime.date(2026, 7, 10)
-    db_session.add(Entry(activity=bed, entry_date=unmatched_day))
+    db_session.add_all(
+        [Entry(activity=bed, entry_date=unmatched_day), _insight("My Insight", bed, [(did_too_much, "before")])]
+    )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="month"
-    )
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="month")
 
     assert grid.rows == []
 
 
-def test_get_symptom_grids_day_granularity_keeps_unmatched_rows(db_session, seed_status_category):
+def test_get_insight_grids_day_granularity_keeps_unmatched_rows(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     unmatched_day = datetime.date(2026, 7, 10)
-    db_session.add(Entry(activity=bed, entry_date=unmatched_day))
+    db_session.add_all(
+        [Entry(activity=bed, entry_date=unmatched_day), _insight("My Insight", bed, [(did_too_much, "before")])]
+    )
     db_session.commit()
 
-    [grid] = get_symptom_grids(
-        db_session, ["Wanted to go back to bed"], ["Did too much"], granularity="day"
-    )
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="day")
 
     assert len(grid.rows) == 1
     [row] = grid.rows
-    assert row.action_cells[0].count == 0
+    assert row.predictor_cells[0].count == 0
 
 
 def test_get_status_streaks_includes_every_status_activity_even_unchecked(

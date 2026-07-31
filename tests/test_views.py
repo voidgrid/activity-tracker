@@ -2,9 +2,26 @@ import calendar
 import datetime
 
 from activity_tracker.db import make_session_factory
-from activity_tracker.models import Entry
+from activity_tracker.models import Activity, Entry, Insight, InsightRule
 
 DAY = datetime.date(2026, 7, 17)  # a Friday
+
+
+def _add_insight(engine, name, focus, legs=()):
+    """legs: iterable of (predictor_activity, direction) tuples. Returns the new insight's id."""
+    with make_session_factory(engine)() as session:
+        insight = Insight(name=name, focus_activity_id=focus.id)
+        for predictor, direction in legs:
+            insight.rules.append(
+                InsightRule(
+                    target_activity_id=focus.id,
+                    predictor_activity_id=predictor.id,
+                    direction=direction,
+                )
+            )
+        session.add(insight)
+        session.commit()
+        return insight.id
 
 
 def test_entry_view_renders_activities(client, seed_categories):
@@ -158,8 +175,9 @@ def test_status_activities_never_appear_as_rollup_bars(
     assert b"Status" not in response.data
 
 
-def test_insights_view_shows_symptom_grid(client, seed_categories, seed_status_category):
+def test_insights_view_shows_insight_grid(client, engine, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
     next_day = DAY + datetime.timedelta(days=1)
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
     client.post(f"/entry/{next_day.isoformat()}/activities/{bed.id}/toggle")
@@ -167,13 +185,14 @@ def test_insights_view_shows_symptom_grid(client, seed_categories, seed_status_c
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"Wanted to go back to bed" in response.data
-    assert b"Did too much" in response.data
+    assert b"Bed and did too much" in response.data
+    assert b"Did too much (day before)" in response.data
     assert DAY.strftime("%b %-d, %Y").encode() in response.data
 
 
-def test_insights_view_symptom_grid_marks_unmatched_day(client, seed_categories, seed_status_category):
+def test_insights_view_insight_grid_marks_unmatched_day(client, engine, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
     # bed checked with no did_too_much the day before
     client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
 
@@ -183,11 +202,12 @@ def test_insights_view_symptom_grid_marks_unmatched_day(client, seed_categories,
     assert "&mdash;".encode() in response.data
 
 
-def test_insights_view_symptom_grid_shows_previous_day_total(
-    client, seed_categories, seed_status_category
+def test_insights_view_insight_grid_shows_previous_day_total(
+    client, engine, seed_categories, seed_status_category
 ):
     morning_routine = seed_categories["home"].activities[0]
     bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
     client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
     client.post(
         f"/entry/{(DAY + datetime.timedelta(days=1)).isoformat()}/activities/{bed.id}/toggle"
@@ -203,18 +223,27 @@ def test_insights_view_no_data(client, seed_categories, seed_status_category):
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b'days recorded yet' in response.data
+    # no insights -> no grids at all, just the streaks card and a prompt to add rules
+    assert response.data.count(b'class="insight-card"') == 1
+    assert b"Manage what's compared to what" in response.data
 
 
-def test_insights_view_shows_every_symptom_even_unchecked(
-    client, seed_categories, seed_status_category
+def test_insights_view_only_shows_created_insights(
+    client, engine, seed_categories, seed_status_category
 ):
+    bed, did_too_much = seed_status_category.activities
+    with make_session_factory(engine)() as session:
+        session.add(
+            Activity(name="Headache", score=0, sort_order=2, category_id=seed_status_category.id)
+        )
+        session.commit()
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
+
     response = client.get("/insights")
 
     assert response.status_code == 200
-    assert b"Wanted to go back to bed" in response.data
-    assert b"Headache" in response.data
-    assert b"Woke up in pain" in response.data
+    assert b"Bed and did too much" in response.data
+    assert b"<summary>Headache</summary>" not in response.data
 
 
 def test_insights_view_invalid_granularity_is_404(client, seed_categories, seed_status_category):
@@ -223,8 +252,9 @@ def test_insights_view_invalid_granularity_is_404(client, seed_categories, seed_
     assert response.status_code == 404
 
 
-def test_insights_view_week_granularity(client, seed_categories, seed_status_category):
+def test_insights_view_week_granularity(client, engine, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
     client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
 
     response = client.get("/insights?granularity=week")
@@ -232,13 +262,27 @@ def test_insights_view_week_granularity(client, seed_categories, seed_status_cat
     assert response.status_code == 200
 
 
-def test_insights_view_month_granularity(client, seed_categories, seed_status_category):
+def test_insights_view_month_granularity(client, engine, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
     client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
 
     response = client.get("/insights?granularity=month")
 
     assert response.status_code == 200
+
+
+def test_insights_view_grid_cards_are_collapsed_by_default(
+    client, engine, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"<details" in response.data
+    assert b"<details open" not in response.data
 
 
 def test_insights_view_shows_streaks(client, seed_categories, seed_status_category):
@@ -310,5 +354,162 @@ def test_update_activity_score_rejects_non_numeric(client, seed_categories):
 
 def test_update_activity_score_unknown_activity_is_404(client, seed_categories):
     response = client.post("/activities/999/score", data={"score": "1"})
+
+    assert response.status_code == 404
+
+
+def test_insight_rules_view_lists_categories_for_the_form(
+    client, seed_categories, seed_status_category
+):
+    response = client.get("/insights/rules")
+
+    assert response.status_code == 200
+    assert b"No insights defined yet" in response.data
+    assert b"Walked the Dog" in response.data  # any scored activity is selectable
+    assert b"Did too much" in response.data  # so is any status activity
+
+
+def test_create_insight_requires_unique_name(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    data = {"name": "My Insight", "focus_activity_id": morning_routine.id}
+
+    response = client.post("/insights/rules", data=data)
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.query(Insight).count() == 1
+
+    response = client.post("/insights/rules", data=data)
+    assert response.status_code == 400
+    with make_session_factory(engine)() as session:
+        assert session.query(Insight).count() == 1
+
+
+def test_create_insight_rejects_blank_name(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(
+        "/insights/rules", data={"name": "  ", "focus_activity_id": morning_routine.id}
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_insight_leg_allows_any_activity_pair(client, engine, seed_categories):
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_activity_id": walked_the_dog.id, "direction": "after"},
+    )
+
+    assert response.status_code == 200
+    assert b"My Insight" in response.data
+    assert b"Walked the Dog" in response.data
+    assert b"Day after" in response.data
+    with make_session_factory(engine)() as session:
+        assert session.query(InsightRule).count() == 1
+
+
+def test_create_insight_leg_duplicate_is_a_noop(client, engine, seed_categories):
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+    data = {"predictor_activity_id": walked_the_dog.id, "direction": "before"}
+
+    client.post(f"/insights/rules/{insight_id}/legs", data=data)
+    response = client.post(f"/insights/rules/{insight_id}/legs", data=data)
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.query(InsightRule).count() == 1
+
+
+def test_create_insight_leg_rejects_predictor_equal_focus(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_activity_id": morning_routine.id, "direction": "before"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_insight_leg_rejects_invalid_direction(client, engine, seed_categories):
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_activity_id": walked_the_dog.id, "direction": "sideways"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_insight_leg_unknown_insight_is_404(client, seed_categories):
+    walked_the_dog = seed_categories["exercise"].activities[0]
+
+    response = client.post(
+        "/insights/rules/999/legs",
+        data={"predictor_activity_id": walked_the_dog.id, "direction": "before"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_delete_insight_leg_removes_it_and_it_stops_appearing_on_insights(
+    client, engine, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    insight_id = _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        rule_id = rule.id
+
+    response = client.post(f"/insights/rules/{insight_id}/legs/{rule_id}/delete")
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.query(InsightRule).count() == 0
+
+    insights_response = client.get("/insights")
+    # the insight itself still shows (it's user-created), just with no legs/columns
+    assert b"Bed and did too much" in insights_response.data
+    assert b"Did too much (day before)" not in insights_response.data
+
+
+def test_delete_insight_leg_unknown_id_is_404(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/legs/999/delete")
+
+    assert response.status_code == 404
+
+
+def test_delete_insight_removes_it_and_its_legs(
+    client, engine, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    insight_id = _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
+
+    response = client.post(f"/insights/rules/{insight_id}/delete")
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.query(Insight).count() == 0
+        assert session.query(InsightRule).count() == 0
+
+    insights_response = client.get("/insights")
+    assert b"Bed and did too much" not in insights_response.data
+
+
+def test_delete_insight_unknown_id_is_404(client, seed_categories):
+    response = client.post("/insights/rules/999/delete")
 
     assert response.status_code == 404

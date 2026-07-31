@@ -1,10 +1,10 @@
-<section class="insight-card">
-  <h2>{{ grid.symptom_name }}</h2>
+<details class="insight-card">
+  <summary>{{ grid.name }}</summary>
   {% if not grid.rows %}
   {% if granularity == "day" %}
-  <p class="empty-state">No "{{ grid.symptom_name }}" days recorded yet.</p>
+  <p class="empty-state">No "{{ grid.name }}" days recorded yet.</p>
   {% else %}
-  <p class="empty-state">No "{{ grid.symptom_name }}" correlation days recorded yet.</p>
+  <p class="empty-state">No "{{ grid.name }}" correlation days recorded yet.</p>
   {% endif %}
   {% else %}
   <div class="insight-grid-wrap">
@@ -12,8 +12,8 @@
       <thead>
         <tr>
           <th scope="col">{{ granularity | capitalize }}</th>
-          {% for name in grid.action_names %}
-          <th scope="col">{{ name }}</th>
+          {% for label in grid.predictor_labels %}
+          <th scope="col">{{ label }}</th>
           {% endfor %}
           {% if granularity == "day" %}
           <th scope="col">Previous day total</th>
@@ -32,7 +32,7 @@
             <a href="{{ url_for('day_view', date_str=row.period_start.isoformat()) }}">{{ row.label }}</a>
             {% endif %}
           </td>
-          {% for cell in row.action_cells %}
+          {% for cell in row.predictor_cells %}
           <td class="insight-grid-cell">
             {% if granularity == "day" %}
               {% if cell.matched_day %}
@@ -54,4 +54,4 @@
     </table>
   </div>
   {% endif %}
-</section>
+</details>

@@ -2,20 +2,21 @@ import calendar
 import datetime
 
 from flask import Flask, abort, g, redirect, render_template, request, url_for
+from sqlalchemy import func
 
 from activity_tracker.config import Config
 from activity_tracker.db import make_engine, make_session_factory
-from activity_tracker.models import Activity, Category, Entry
+from activity_tracker.models import Activity, Category, Entry, Insight, InsightRule
 from activity_tracker.rollups import (
     CategoryScore,
     DaySummary,
     aggregate_categories,
     get_day_status_colors,
     get_day_summary,
+    get_insight_grids,
     get_range_status_colors,
     get_range_summaries,
     get_status_streaks,
-    get_symptom_grids,
     total_score,
 )
 from activity_tracker.rollups import week_bounds as _week_bounds
@@ -24,12 +25,7 @@ from activity_tracker.rollups import week_bounds as _week_bounds
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
-# Fixed lists of status activities shown on /insights as day-after patterns —
-# kept simple (hardcoded names, no generalized activity picker) per the
-# initial ask. Every action is compared against every symptom: one card per
-# symptom, one column per action.
-INSIGHT_ACTIONS = ["Did too much", "Took Edible", "Took a nap"]
-INSIGHT_SYMPTOMS = ["Wanted to go back to bed", "Headache", "Woke up in pain"]
+INSIGHT_DIRECTIONS = ("before", "after")
 
 INSIGHT_GRANULARITIES = ("day", "week", "month")
 
@@ -442,15 +438,119 @@ def create_app(config: type[Config] = Config) -> Flask:
             abort(404)
 
         session = get_session()
-        symptom_grids = get_symptom_grids(
-            session, INSIGHT_SYMPTOMS, INSIGHT_ACTIONS, granularity, app.config["WEEK_START"]
-        )
+        insights = session.query(Insight).order_by(Insight.sort_order).all()
+        insight_grids = get_insight_grids(session, insights, granularity, app.config["WEEK_START"])
         streaks = get_status_streaks(session)
         return render_template(
             "insights.html",
             granularity=granularity,
-            symptom_grids=symptom_grids,
+            insight_grids=insight_grids,
             streaks=streaks,
         )
+
+    def all_categories(session) -> list[Category]:
+        return session.query(Category).order_by(Category.sort_order).all()
+
+    def insight_rules_context(session) -> dict:
+        insights = session.query(Insight).order_by(Insight.sort_order).all()
+        return {"insights": insights, "categories": all_categories(session)}
+
+    @app.get("/insights/rules")
+    def insight_rules_view():
+        session = get_session()
+        return render_template("insight_rules.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules")
+    def create_insight():
+        session = get_session()
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+        try:
+            focus_activity_id = int(request.form["focus_activity_id"])
+        except (KeyError, ValueError):
+            abort(400)
+        if session.get(Activity, focus_activity_id) is None:
+            abort(400)
+        if session.query(Insight).filter(Insight.name == name).one_or_none() is not None:
+            abort(400)
+
+        max_sort_order = session.query(func.max(Insight.sort_order)).scalar()
+        session.add(
+            Insight(name=name, focus_activity_id=focus_activity_id, sort_order=(max_sort_order or 0) + 1)
+        )
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/delete")
+    def delete_insight(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        session.delete(insight)
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/legs")
+    def create_insight_rule(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        try:
+            predictor_activity_id = int(request.form["predictor_activity_id"])
+        except (KeyError, ValueError):
+            abort(400)
+        direction = request.form.get("direction")
+        if direction not in INSIGHT_DIRECTIONS:
+            abort(400)
+        if predictor_activity_id == insight.focus_activity_id:
+            abort(400)
+        if session.get(Activity, predictor_activity_id) is None:
+            abort(400)
+
+        existing = (
+            session.query(InsightRule)
+            .filter(
+                InsightRule.insight_id == insight_id,
+                InsightRule.predictor_activity_id == predictor_activity_id,
+                InsightRule.direction == direction,
+            )
+            .one_or_none()
+        )
+        if existing is None:
+            max_sort_order = session.query(func.max(InsightRule.sort_order)).filter(
+                InsightRule.insight_id == insight_id
+            ).scalar()
+            session.add(
+                InsightRule(
+                    insight_id=insight_id,
+                    target_activity_id=insight.focus_activity_id,
+                    predictor_activity_id=predictor_activity_id,
+                    direction=direction,
+                    sort_order=(max_sort_order or 0) + 1,
+                )
+            )
+            session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/legs/<int:rule_id>/delete")
+    def delete_insight_rule(insight_id, rule_id):
+        session = get_session()
+        rule = session.get(InsightRule, rule_id)
+        if rule is None or rule.insight_id != insight_id:
+            abort(404)
+
+        session.delete(rule)
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
 
     return app

@@ -50,3 +50,42 @@ class Entry(Base):
     )
 
     activity: Mapped[Activity] = relationship(back_populates="entries")
+
+
+class Insight(Base):
+    __tablename__ = "insights"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    focus_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    focus_activity: Mapped[Activity] = relationship(foreign_keys=[focus_activity_id])
+    rules: Mapped[list["InsightRule"]] = relationship(
+        back_populates="insight", cascade="all, delete-orphan"
+    )
+
+
+class InsightRule(Base):
+    __tablename__ = "insight_rules"
+    __table_args__ = (
+        UniqueConstraint(
+            "insight_id", "predictor_activity_id", "direction",
+            name="uq_insight_rule_leg",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    insight_id: Mapped[int] = mapped_column(ForeignKey("insights.id"))
+    # Kept in sync with insight.focus_activity_id at creation time. Predates
+    # Insight (see migration history) — not user-chosen per rule anymore,
+    # but left in place since this repo never drops columns holding
+    # already-configured data.
+    target_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    predictor_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    direction: Mapped[str]  # "before" or "after" — predictor checked the day before/after target
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    insight: Mapped[Insight] = relationship(back_populates="rules")
+    target_activity: Mapped[Activity] = relationship(foreign_keys=[target_activity_id])
+    predictor_activity: Mapped[Activity] = relationship(foreign_keys=[predictor_activity_id])
