@@ -4,10 +4,8 @@ from activity_tracker.models import Entry, Insight, InsightRule
 from activity_tracker.rollups import (
     InsightGridCell,
     aggregate_categories,
-    get_day_status_colors,
     get_day_summary,
     get_insight_grids,
-    get_range_status_colors,
     get_range_summaries,
     get_status_streaks,
     total_score,
@@ -116,43 +114,6 @@ def test_status_category_excluded_from_aggregate(db_session, seed_categories, se
     aggregated = aggregate_categories(summaries)
 
     assert "Status" not in {cs.name for cs in aggregated}
-
-
-def test_get_day_status_colors_empty_when_nothing_checked(db_session, seed_status_category):
-    assert get_day_status_colors(db_session, DAY) == []
-
-
-def test_get_day_status_colors_single_activity(db_session, seed_status_category):
-    bed, did_too_much = seed_status_category.activities
-    db_session.add(Entry(activity=bed, entry_date=DAY))
-    db_session.commit()
-
-    assert get_day_status_colors(db_session, DAY) == ["#80ffd9"]
-
-
-def test_get_day_status_colors_both_activities_in_sort_order(db_session, seed_status_category):
-    bed, did_too_much = seed_status_category.activities
-    # add in reverse sort order — result should still come back bed-then-did_too_much
-    db_session.add_all(
-        [
-            Entry(activity=did_too_much, entry_date=DAY),
-            Entry(activity=bed, entry_date=DAY),
-        ]
-    )
-    db_session.commit()
-
-    assert get_day_status_colors(db_session, DAY) == ["#80ffd9", "#ba6ffc"]
-
-
-def test_get_range_status_colors_omits_days_with_nothing_checked(db_session, seed_status_category):
-    bed, did_too_much = seed_status_category.activities
-    db_session.add(Entry(activity=bed, entry_date=DAY))
-    db_session.commit()
-
-    other_day = DAY + datetime.timedelta(days=1)
-    result = get_range_status_colors(db_session, DAY, other_day)
-
-    assert result == {DAY: ["#80ffd9"]}
 
 
 def test_get_insight_grids_before_direction(db_session, seed_status_category):

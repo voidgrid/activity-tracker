@@ -62,7 +62,7 @@ class Insight(Base):
 
     focus_activity: Mapped[Activity] = relationship(foreign_keys=[focus_activity_id])
     rules: Mapped[list["InsightRule"]] = relationship(
-        back_populates="insight", cascade="all, delete-orphan"
+        back_populates="insight", cascade="all, delete-orphan", order_by="InsightRule.sort_order"
     )
 
 

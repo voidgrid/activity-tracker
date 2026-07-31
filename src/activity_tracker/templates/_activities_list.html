@@ -1,13 +1,64 @@
 <div id="activities-list">
+  {% set ns = namespace(i=0) %}
   {% for category in categories %}
   <section class="category">
-    <h2><span class="legend-dot" style="background-color: {{ category_colors[loop.index0 % (category_colors|length)] }}"></span>{{ category.name }}</h2>
+    <div class="category-header">
+      {% if not category.is_status %}
+      <span class="legend-dot" style="background-color: {{ category_colors[ns.i % (category_colors|length)] }}"></span>
+      {% set ns.i = ns.i + 1 %}
+      {% endif %}
+      <input
+        type="text"
+        value="{{ category.name }}"
+        hx-post="{{ url_for('rename_category', category_id=category.id) }}"
+        hx-trigger="change"
+        hx-target="#activities-list"
+        hx-swap="outerHTML"
+        name="name"
+      >
+      <span class="insight-move-buttons">
+        <button
+          type="button"
+          hx-post="{{ url_for('move_category', category_id=category.id) }}"
+          hx-vals='{"direction": "up"}'
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+        >&uarr;</button>
+        <button
+          type="button"
+          hx-post="{{ url_for('move_category', category_id=category.id) }}"
+          hx-vals='{"direction": "down"}'
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+        >&darr;</button>
+      </span>
+    </div>
     <ul class="activity-list">
       {% for activity in category.activities %}
       <li class="activity-score-row{% if not activity.is_active %} activity-inactive{% endif %}">
-        <label>
-          {{ activity.name }}{% if not activity.is_active %} <span class="score">(retired)</span>{% endif %}
-        </label>
+        <input
+          type="text"
+          class="activity-name-input"
+          value="{{ activity.name }}"
+          hx-post="{{ url_for('rename_activity', activity_id=activity.id) }}"
+          hx-trigger="change"
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+          name="name"
+        >
+        {% if not activity.is_active %}<span class="score">(retired)</span>{% endif %}
+        <select
+          hx-post="{{ url_for('move_activity_category', activity_id=activity.id) }}"
+          hx-trigger="change"
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+          name="category_id"
+        >
+          {% for c in categories %}
+          <option value="{{ c.id }}"{% if c.id == category.id %} selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not category.is_status %}
         <input
           type="number"
           min="0"
@@ -20,9 +71,57 @@
           hx-target="#activities-list"
           hx-swap="outerHTML"
         >
+        {% endif %}
+        <button
+          type="button"
+          class="insight-rule-delete"
+          hx-post="{{ url_for('toggle_activity_active', activity_id=activity.id) }}"
+          hx-target="#activities-list"
+          hx-swap="outerHTML"
+        >{{ "Reactivate" if not activity.is_active else "Retire" }}</button>
       </li>
       {% endfor %}
     </ul>
+
+    <form
+      class="insight-rule-form"
+      hx-post="{{ url_for('create_activity') }}"
+      hx-target="#activities-list"
+      hx-swap="outerHTML"
+    >
+      <input type="hidden" name="category_id" value="{{ category.id }}">
+      <label>
+        New activity
+        <input type="text" name="name" required placeholder="Activity name">
+      </label>
+      {% if not category.is_status %}
+      <label>
+        Score
+        <input type="number" name="score" min="0" step="1" value="0">
+      </label>
+      {% endif %}
+      <button type="submit">Add activity</button>
+    </form>
   </section>
   {% endfor %}
+
+  <section class="category">
+    <h2>Create category</h2>
+    <form
+      class="insight-rule-form"
+      hx-post="{{ url_for('create_category') }}"
+      hx-target="#activities-list"
+      hx-swap="outerHTML"
+    >
+      <label>
+        Name
+        <input type="text" name="name" required placeholder="Category name">
+      </label>
+      <label class="insight-focus-label">
+        <input type="checkbox" name="is_status">
+        Status category
+      </label>
+      <button type="submit">Create category</button>
+    </form>
+  </section>
 </div>

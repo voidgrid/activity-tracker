@@ -2,7 +2,7 @@ import calendar
 import datetime
 
 from activity_tracker.db import make_session_factory
-from activity_tracker.models import Activity, Entry, Insight, InsightRule
+from activity_tracker.models import Activity, Category, Entry, Insight, InsightRule
 
 DAY = datetime.date(2026, 7, 17)  # a Friday
 
@@ -10,13 +10,15 @@ DAY = datetime.date(2026, 7, 17)  # a Friday
 def _add_insight(engine, name, focus, legs=()):
     """legs: iterable of (predictor_activity, direction) tuples. Returns the new insight's id."""
     with make_session_factory(engine)() as session:
-        insight = Insight(name=name, focus_activity_id=focus.id)
-        for predictor, direction in legs:
+        next_sort_order = session.query(Insight).count()
+        insight = Insight(name=name, focus_activity_id=focus.id, sort_order=next_sort_order)
+        for i, (predictor, direction) in enumerate(legs):
             insight.rules.append(
                 InsightRule(
                     target_activity_id=focus.id,
                     predictor_activity_id=predictor.id,
                     direction=direction,
+                    sort_order=i,
                 )
             )
         session.add(insight)
@@ -128,39 +130,25 @@ def test_day_view_no_status_style_when_nothing_checked(
     assert b'<div class="day-status-panel">' in response.data
 
 
-def test_day_view_status_background_single_color(client, seed_categories, seed_status_category):
-    bed = seed_status_category.activities[0]
-    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
-
-    response = client.get(f"/day/{DAY.isoformat()}")
-
-    assert response.status_code == 200
-    assert b"background: #80ffd9; color: #1a1a1a;" in response.data
-
-
-def test_day_view_status_background_gradient_when_both_checked(
+def test_day_and_week_views_never_tint_backgrounds_even_when_status_activities_checked(
     client, seed_categories, seed_status_category
 ):
+    """Day/week/month background tinting by status_color was removed —
+    Insights supersedes it. Checking status activities must never emit a
+    background style anywhere."""
     bed, did_too_much = seed_status_category.activities
     client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
     client.post(f"/entry/{DAY.isoformat()}/activities/{did_too_much.id}/toggle")
 
-    response = client.get(f"/day/{DAY.isoformat()}")
+    day_response = client.get(f"/day/{DAY.isoformat()}")
+    week_response = client.get(f"/week/{DAY.isoformat()}")
 
-    assert response.status_code == 200
-    assert b"linear-gradient(135deg, #80ffd9, #ba6ffc)" in response.data
-
-
-def test_week_view_day_cell_shows_status_background(
-    client, seed_categories, seed_status_category
-):
-    bed = seed_status_category.activities[0]
-    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
-
-    response = client.get(f"/week/{DAY.isoformat()}")
-
-    assert response.status_code == 200
-    assert b"background: #80ffd9; color: #1a1a1a;" in response.data
+    assert day_response.status_code == 200
+    assert week_response.status_code == 200
+    assert b"background: #" not in day_response.data
+    assert b"linear-gradient" not in day_response.data
+    assert b"background: #" not in week_response.data
+    assert b"linear-gradient" not in week_response.data
 
 
 def test_status_activities_never_appear_as_rollup_bars(
@@ -305,7 +293,7 @@ def test_insights_view_streaks_include_never_checked_activities(
     assert b"never checked" in response.data
 
 
-def test_activities_view_lists_scored_activities_only(
+def test_activities_view_lists_scored_and_status_activities(
     client, seed_categories, seed_status_category
 ):
     response = client.get("/activities")
@@ -313,8 +301,19 @@ def test_activities_view_lists_scored_activities_only(
     assert response.status_code == 200
     assert b"Morning Routine" in response.data
     assert b"Walked the Dog" in response.data
-    assert b"Status" not in response.data
-    assert b"Wanted to go back to bed" not in response.data
+    assert b"Status" in response.data
+    assert b"Wanted to go back to bed" in response.data
+
+
+def test_activities_view_hides_score_input_for_status_activities(
+    client, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+
+    response = client.get("/activities")
+
+    assert response.status_code == 200
+    assert f'hx-post="/activities/{bed.id}/score"'.encode() not in response.data
 
 
 def test_update_activity_score_changes_score(client, seed_categories):
@@ -513,3 +512,305 @@ def test_delete_insight_unknown_id_is_404(client, seed_categories):
     response = client.post("/insights/rules/999/delete")
 
     assert response.status_code == 404
+
+
+def test_rename_insight_changes_name(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "Old name", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/rename", data={"name": "New name"})
+
+    assert response.status_code == 200
+    assert b"New name" in response.data
+    assert b"Old name" not in response.data
+
+
+def test_rename_insight_rejects_duplicate_name(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    _add_insight(engine, "Taken", morning_routine)
+    insight_id = _add_insight(engine, "Other", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/rename", data={"name": "Taken"})
+
+    assert response.status_code == 400
+
+
+def test_rename_insight_rejects_blank_name(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "Name", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/rename", data={"name": "  "})
+
+    assert response.status_code == 400
+
+
+def test_change_insight_focus_updates_focus_and_legacy_target(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine, [(walked_the_dog, "before")])
+
+    with make_session_factory(engine)() as session:
+        new_focus = Activity(name="New Focus", score=1, sort_order=99, category_id=seed_categories["home"].id)
+        session.add(new_focus)
+        session.commit()
+        new_focus_id = new_focus.id
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/focus", data={"focus_activity_id": new_focus_id}
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        insight = session.get(Insight, insight_id)
+        assert insight.focus_activity_id == new_focus_id
+        assert all(rule.target_activity_id == new_focus_id for rule in insight.rules)
+
+
+def test_change_insight_focus_rejects_conflict_with_existing_predictor(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine, [(walked_the_dog, "before")])
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/focus", data={"focus_activity_id": walked_the_dog.id}
+    )
+
+    assert response.status_code == 400
+
+
+def test_move_insight_swaps_sort_order(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    first_id = _add_insight(engine, "First", morning_routine)
+    second_id = _add_insight(engine, "Second", morning_routine)
+
+    response = client.post(f"/insights/rules/{second_id}/move", data={"direction": "up"})
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        first = session.get(Insight, first_id)
+        second = session.get(Insight, second_id)
+        assert second.sort_order < first.sort_order
+
+
+def test_move_insight_at_edge_is_a_noop(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "Only one", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/move", data={"direction": "up"})
+
+    assert response.status_code == 200
+
+
+def test_update_insight_rule_direction_changes_in_place(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine, [(walked_the_dog, "before")])
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        rule_id = rule.id
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs/{rule_id}/direction", data={"direction": "after"}
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(InsightRule, rule_id).direction == "after"
+
+
+def test_update_insight_rule_direction_rejects_conflict(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    insight_id = _add_insight(
+        engine, "My Insight", morning_routine, [(walked_the_dog, "before"), (walked_the_dog, "after")]
+    )
+    with make_session_factory(engine)() as session:
+        rules = session.query(InsightRule).filter(InsightRule.insight_id == insight_id).all()
+        before_rule_id = next(r.id for r in rules if r.direction == "before")
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs/{before_rule_id}/direction", data={"direction": "after"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_move_insight_rule_swaps_sort_order_within_insight(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    with make_session_factory(engine)() as session:
+        other = Activity(name="Other predictor", score=1, sort_order=5, category_id=seed_categories["exercise"].id)
+        session.add(other)
+        session.commit()
+        other_id = other.id
+
+    insight_id = _add_insight(
+        engine, "My Insight", morning_routine, [(walked_the_dog, "before")]
+    )
+    with make_session_factory(engine)() as session:
+        insight = session.get(Insight, insight_id)
+        insight.rules.append(
+            InsightRule(target_activity_id=morning_routine.id, predictor_activity_id=other_id, direction="before", sort_order=1)
+        )
+        session.commit()
+        first_rule_id, second_rule_id = (r.id for r in insight.rules)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs/{second_rule_id}/move", data={"direction": "up"}
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        first_rule = session.get(InsightRule, first_rule_id)
+        second_rule = session.get(InsightRule, second_rule_id)
+        assert second_rule.sort_order < first_rule.sort_order
+
+
+def test_rename_activity_changes_name(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/rename", data={"name": "Renamed"})
+
+    assert response.status_code == 200
+    assert b"Renamed" in response.data
+
+
+def test_rename_activity_rejects_blank(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/rename", data={"name": " "})
+
+    assert response.status_code == 400
+
+
+def test_move_activity_category_changes_category(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    exercise_id = seed_categories["exercise"].id
+
+    response = client.post(
+        f"/activities/{morning_routine.id}/category", data={"category_id": exercise_id}
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(Activity, morning_routine.id).category_id == exercise_id
+
+
+def test_move_activity_category_unknown_category_is_400(client, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/category", data={"category_id": 999})
+
+    assert response.status_code == 400
+
+
+def test_toggle_activity_active_retires_and_reactivates(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+
+    response = client.post(f"/activities/{morning_routine.id}/toggle-active")
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(Activity, morning_routine.id).is_active is False
+
+    response = client.post(f"/activities/{morning_routine.id}/toggle-active")
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(Activity, morning_routine.id).is_active is True
+
+
+def test_create_activity_in_scored_category(client, engine, seed_categories):
+    home_id = seed_categories["home"].id
+
+    response = client.post(
+        "/activities", data={"name": "New Activity", "category_id": home_id, "score": "3"}
+    )
+
+    assert response.status_code == 200
+    assert b"New Activity" in response.data
+    with make_session_factory(engine)() as session:
+        activity = session.query(Activity).filter_by(name="New Activity").one()
+        assert activity.score == 3
+        assert activity.category_id == home_id
+
+
+def test_create_activity_in_status_category_defaults_score_to_zero(
+    client, engine, seed_categories, seed_status_category
+):
+    response = client.post(
+        "/activities",
+        data={"name": "New Status Activity", "category_id": seed_status_category.id, "score": "5"},
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        activity = session.query(Activity).filter_by(name="New Status Activity").one()
+        assert activity.score == 0
+
+
+def test_create_activity_rejects_blank_name(client, seed_categories):
+    home_id = seed_categories["home"].id
+
+    response = client.post("/activities", data={"name": " ", "category_id": home_id})
+
+    assert response.status_code == 400
+
+
+def test_create_activity_rejects_unknown_category(client, seed_categories):
+    response = client.post("/activities", data={"name": "X", "category_id": 999})
+
+    assert response.status_code == 400
+
+
+def test_create_category_adds_new_category(client, engine, seed_categories):
+    response = client.post("/categories", data={"name": "New Category"})
+
+    assert response.status_code == 200
+    assert b"New Category" in response.data
+    with make_session_factory(engine)() as session:
+        category = session.query(Category).filter_by(name="New Category").one()
+        assert category.is_status is False
+
+
+def test_create_category_with_is_status_checkbox(client, engine, seed_categories):
+    response = client.post("/categories", data={"name": "New Status Category", "is_status": "on"})
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        category = session.query(Category).filter_by(name="New Status Category").one()
+        assert category.is_status is True
+
+
+def test_create_category_rejects_duplicate_name(client, seed_categories):
+    response = client.post("/categories", data={"name": "Home"})
+
+    assert response.status_code == 400
+
+
+def test_rename_category_changes_name(client, seed_categories):
+    home_id = seed_categories["home"].id
+
+    response = client.post(f"/categories/{home_id}/rename", data={"name": "Household"})
+
+    assert response.status_code == 200
+    assert b"Household" in response.data
+
+
+def test_rename_category_rejects_duplicate(client, seed_categories):
+    home_id = seed_categories["home"].id
+
+    response = client.post(f"/categories/{home_id}/rename", data={"name": "Exercise"})
+
+    assert response.status_code == 400
+
+
+def test_move_category_swaps_sort_order(client, engine, seed_categories):
+    home_id = seed_categories["home"].id
+    exercise_id = seed_categories["exercise"].id
+
+    response = client.post(f"/categories/{exercise_id}/move", data={"direction": "up"})
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        home = session.get(Category, home_id)
+        exercise = session.get(Category, exercise_id)
+        assert exercise.sort_order < home.sort_order

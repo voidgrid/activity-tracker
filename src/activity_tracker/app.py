@@ -11,10 +11,8 @@ from activity_tracker.rollups import (
     CategoryScore,
     DaySummary,
     aggregate_categories,
-    get_day_status_colors,
     get_day_summary,
     get_insight_grids,
-    get_range_status_colors,
     get_range_summaries,
     get_status_streaks,
     total_score,
@@ -52,14 +50,6 @@ def max_category_score(summaries: list[DaySummary]) -> int:
 def max_score(category_scores: list[CategoryScore]) -> int:
     scores = [cs.score for cs in category_scores]
     return max(scores) if scores and max(scores) > 0 else 1
-
-
-def status_background(colors: list[str]) -> str | None:
-    if not colors:
-        return None
-    if len(colors) == 1:
-        return colors[0]
-    return f"linear-gradient(135deg, {', '.join(colors)})"
 
 
 def create_app(config: type[Config] = Config) -> Flask:
@@ -114,14 +104,12 @@ def create_app(config: type[Config] = Config) -> Flask:
             "day": day,
             "summary": summary,
             "max_category_score": max_category_score([summary]),
-            "status_style": status_background(get_day_status_colors(session, day)),
         }
 
     def build_week_block(session, anchor: datetime.date) -> dict:
         start, end = week_bounds(anchor)
         summaries = get_range_summaries(session, start, end)
         rollup_categories = aggregate_categories(summaries)
-        status_colors = get_range_status_colors(session, start, end)
         return {
             "start": start,
             "end": end,
@@ -130,9 +118,6 @@ def create_app(config: type[Config] = Config) -> Flask:
             "max_category_score": max_category_score(summaries),
             "rollup_categories": rollup_categories,
             "rollup_max_score": max_score(rollup_categories),
-            "status_styles": {
-                day: status_background(colors) for day, colors in status_colors.items()
-            },
         }
 
     def build_month_block(session, year: int, month: int) -> dict:
@@ -140,7 +125,6 @@ def create_app(config: type[Config] = Config) -> Flask:
         end = datetime.date(year, month, calendar.monthrange(year, month)[1])
         summaries = get_range_summaries(session, start, end)
         rollup_categories = aggregate_categories(summaries)
-        status_colors = get_range_status_colors(session, start, end)
         return {
             "start": start,
             "end": end,
@@ -150,9 +134,6 @@ def create_app(config: type[Config] = Config) -> Flask:
             "max_category_score": max_category_score(summaries),
             "rollup_categories": rollup_categories,
             "rollup_max_score": max_score(rollup_categories),
-            "status_styles": {
-                day: status_background(colors) for day, colors in status_colors.items()
-            },
         }
 
     def parse_view_month(value: str | None) -> tuple[int, int]:
@@ -399,18 +380,25 @@ def create_app(config: type[Config] = Config) -> Flask:
             blocks=blocks,
         )
 
-    def scored_categories(session) -> list[Category]:
-        return (
-            session.query(Category)
-            .filter(Category.is_status.is_(False))
-            .order_by(Category.sort_order)
-            .all()
-        )
+    def all_categories(session) -> list[Category]:
+        return session.query(Category).order_by(Category.sort_order).all()
+
+    def move_sort_order(session, items: list, item, direction: str) -> None:
+        """Swap item's sort_order with its neighbor in the given direction
+        within the already-ordered `items` list. A no-op at either edge."""
+        if direction not in ("up", "down"):
+            abort(400)
+        index = items.index(item)
+        neighbor_index = index - 1 if direction == "up" else index + 1
+        if 0 <= neighbor_index < len(items):
+            neighbor = items[neighbor_index]
+            item.sort_order, neighbor.sort_order = neighbor.sort_order, item.sort_order
+            session.commit()
 
     @app.get("/activities")
     def activities_view():
         session = get_session()
-        return render_template("activities.html", categories=scored_categories(session))
+        return render_template("activities.html", categories=all_categories(session))
 
     @app.post("/activities/<int:activity_id>/score")
     def update_activity_score(activity_id):
@@ -429,7 +417,142 @@ def create_app(config: type[Config] = Config) -> Flask:
         activity.score = score
         session.commit()
 
-        return render_template("_activities_list.html", categories=scored_categories(session))
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/activities/<int:activity_id>/rename")
+    def rename_activity(activity_id):
+        session = get_session()
+        activity = session.get(Activity, activity_id)
+        if activity is None:
+            abort(404)
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+
+        activity.name = name
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/activities/<int:activity_id>/category")
+    def move_activity_category(activity_id):
+        session = get_session()
+        activity = session.get(Activity, activity_id)
+        if activity is None:
+            abort(404)
+
+        try:
+            category_id = int(request.form["category_id"])
+        except (KeyError, ValueError):
+            abort(400)
+        if session.get(Category, category_id) is None:
+            abort(400)
+
+        activity.category_id = category_id
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/activities/<int:activity_id>/toggle-active")
+    def toggle_activity_active(activity_id):
+        session = get_session()
+        activity = session.get(Activity, activity_id)
+        if activity is None:
+            abort(404)
+
+        activity.is_active = not activity.is_active
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/activities")
+    def create_activity():
+        session = get_session()
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+        try:
+            category_id = int(request.form["category_id"])
+        except (KeyError, ValueError):
+            abort(400)
+        category = session.get(Category, category_id)
+        if category is None:
+            abort(400)
+
+        if category.is_status:
+            score = 0
+        else:
+            try:
+                score = int(request.form.get("score", 0))
+            except ValueError:
+                abort(400)
+            if score < 0:
+                abort(400)
+
+        max_sort_order = session.query(func.max(Activity.sort_order)).filter(
+            Activity.category_id == category_id
+        ).scalar()
+        session.add(
+            Activity(
+                name=name,
+                score=score,
+                category_id=category_id,
+                sort_order=(max_sort_order or 0) + 1,
+            )
+        )
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/categories")
+    def create_category():
+        session = get_session()
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+        if session.query(Category).filter(Category.name == name).one_or_none() is not None:
+            abort(400)
+        is_status = request.form.get("is_status") == "on"
+
+        max_sort_order = session.query(func.max(Category.sort_order)).scalar()
+        session.add(Category(name=name, is_status=is_status, sort_order=(max_sort_order or 0) + 1))
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/categories/<int:category_id>/rename")
+    def rename_category(category_id):
+        session = get_session()
+        category = session.get(Category, category_id)
+        if category is None:
+            abort(404)
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+        existing = session.query(Category).filter(Category.name == name, Category.id != category_id).one_or_none()
+        if existing is not None:
+            abort(400)
+
+        category.name = name
+        session.commit()
+
+        return render_template("_activities_list.html", categories=all_categories(session))
+
+    @app.post("/categories/<int:category_id>/move")
+    def move_category(category_id):
+        session = get_session()
+        category = session.get(Category, category_id)
+        if category is None:
+            abort(404)
+
+        categories = all_categories(session)
+        move_sort_order(session, categories, category, request.form.get("direction", ""))
+
+        return render_template("_activities_list.html", categories=all_categories(session))
 
     @app.get("/insights")
     def insights_view():
@@ -447,9 +570,6 @@ def create_app(config: type[Config] = Config) -> Flask:
             insight_grids=insight_grids,
             streaks=streaks,
         )
-
-    def all_categories(session) -> list[Category]:
-        return session.query(Category).order_by(Category.sort_order).all()
 
     def insight_rules_context(session) -> dict:
         insights = session.query(Insight).order_by(Insight.sort_order).all()
@@ -493,6 +613,60 @@ def create_app(config: type[Config] = Config) -> Flask:
 
         session.delete(insight)
         session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/rename")
+    def rename_insight(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            abort(400)
+        existing = session.query(Insight).filter(Insight.name == name, Insight.id != insight_id).one_or_none()
+        if existing is not None:
+            abort(400)
+
+        insight.name = name
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/focus")
+    def change_insight_focus(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        try:
+            focus_activity_id = int(request.form["focus_activity_id"])
+        except (KeyError, ValueError):
+            abort(400)
+        if session.get(Activity, focus_activity_id) is None:
+            abort(400)
+        if any(rule.predictor_activity_id == focus_activity_id for rule in insight.rules):
+            abort(400)
+
+        insight.focus_activity_id = focus_activity_id
+        for rule in insight.rules:
+            rule.target_activity_id = focus_activity_id
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/move")
+    def move_insight(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        insights = session.query(Insight).order_by(Insight.sort_order).all()
+        move_sort_order(session, insights, insight, request.form.get("direction", ""))
 
         return render_template("_insight_rules_list.html", **insight_rules_context(session))
 
@@ -550,6 +724,52 @@ def create_app(config: type[Config] = Config) -> Flask:
 
         session.delete(rule)
         session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/legs/<int:rule_id>/direction")
+    def update_insight_rule_direction(insight_id, rule_id):
+        session = get_session()
+        rule = session.get(InsightRule, rule_id)
+        if rule is None or rule.insight_id != insight_id:
+            abort(404)
+
+        direction = request.form.get("direction")
+        if direction not in INSIGHT_DIRECTIONS:
+            abort(400)
+
+        conflict = (
+            session.query(InsightRule)
+            .filter(
+                InsightRule.insight_id == insight_id,
+                InsightRule.predictor_activity_id == rule.predictor_activity_id,
+                InsightRule.direction == direction,
+                InsightRule.id != rule_id,
+            )
+            .one_or_none()
+        )
+        if conflict is not None:
+            abort(400)
+
+        rule.direction = direction
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/legs/<int:rule_id>/move")
+    def move_insight_rule(insight_id, rule_id):
+        session = get_session()
+        rule = session.get(InsightRule, rule_id)
+        if rule is None or rule.insight_id != insight_id:
+            abort(404)
+
+        rules = (
+            session.query(InsightRule)
+            .filter(InsightRule.insight_id == insight_id)
+            .order_by(InsightRule.sort_order)
+            .all()
+        )
+        move_sort_order(session, rules, rule, request.form.get("direction", ""))
 
         return render_template("_insight_rules_list.html", **insight_rules_context(session))
 

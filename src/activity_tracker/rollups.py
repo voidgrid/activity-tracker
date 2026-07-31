@@ -94,39 +94,6 @@ def total_score(summaries: list[DaySummary]) -> int:
     return sum(s.total_score for s in summaries)
 
 
-def get_range_status_colors(
-    session: Session, start: datetime.date, end: datetime.date
-) -> dict[datetime.date, list[str]]:
-    """For each day in [start, end], the status_color of every checked status
-    activity that day, in category/activity sort order (stable gradient direction).
-    Days with no checked status activities are omitted."""
-    status_activities = _ordered_status_activities(session)
-    color_by_activity_id = {a.id: a.status_color for a in status_activities if a.status_color}
-    if not color_by_activity_id:
-        return {}
-    order_by_activity_id = {a.id: i for i, a in enumerate(status_activities)}
-
-    rows = session.execute(
-        select(Entry.entry_date, Entry.activity_id)
-        .where(
-            Entry.activity_id.in_(color_by_activity_id.keys()),
-            Entry.entry_date >= start,
-            Entry.entry_date <= end,
-        )
-    ).all()
-
-    by_day: dict[datetime.date, list[tuple[int, str]]] = {}
-    for entry_date, activity_id in rows:
-        by_day.setdefault(entry_date, []).append(
-            (order_by_activity_id[activity_id], color_by_activity_id[activity_id])
-        )
-    return {day: [color for _, color in sorted(pairs)] for day, pairs in by_day.items()}
-
-
-def get_day_status_colors(session: Session, day: datetime.date) -> list[str]:
-    return get_range_status_colors(session, day, day).get(day, [])
-
-
 def week_bounds(day: datetime.date, week_start: int) -> tuple[datetime.date, datetime.date]:
     """The (Monday-equivalent start, end) of the week containing `day`, per
     week_start (0=Monday..6=Sunday, matches Config.WEEK_START)."""

@@ -5,8 +5,52 @@
 
   {% for insight in insights %}
   <section class="insight-card">
-    <h2>{{ insight.name }}</h2>
-    <p class="empty-state">Focus activity: {{ insight.focus_activity.name }}</p>
+    <div class="insight-card-header">
+      <input
+        type="text"
+        value="{{ insight.name }}"
+        hx-post="{{ url_for('rename_insight', insight_id=insight.id) }}"
+        hx-trigger="change"
+        hx-target="#insight-rules-list"
+        hx-swap="outerHTML"
+        name="name"
+      >
+      <span class="insight-move-buttons">
+        <button
+          type="button"
+          hx-post="{{ url_for('move_insight', insight_id=insight.id) }}"
+          hx-vals='{"direction": "up"}'
+          hx-target="#insight-rules-list"
+          hx-swap="outerHTML"
+        >&uarr;</button>
+        <button
+          type="button"
+          hx-post="{{ url_for('move_insight', insight_id=insight.id) }}"
+          hx-vals='{"direction": "down"}'
+          hx-target="#insight-rules-list"
+          hx-swap="outerHTML"
+        >&darr;</button>
+      </span>
+    </div>
+
+    <label class="insight-focus-label">
+      Focus activity
+      <select
+        hx-post="{{ url_for('change_insight_focus', insight_id=insight.id) }}"
+        hx-trigger="change"
+        hx-target="#insight-rules-list"
+        hx-swap="outerHTML"
+        name="focus_activity_id"
+      >
+        {% for category in categories %}
+        <optgroup label="{{ category.name }}">
+          {% for activity in category.activities if activity.is_active %}
+          <option value="{{ activity.id }}"{% if activity.id == insight.focus_activity_id %} selected{% endif %}>{{ activity.name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
 
     {% if insight.rules %}
     <div class="insight-grid-wrap">
@@ -16,13 +60,43 @@
             <th scope="col">Predictor</th>
             <th scope="col">Direction</th>
             <th scope="col"></th>
+            <th scope="col"></th>
           </tr>
         </thead>
         <tbody>
           {% for rule in insight.rules %}
           <tr>
             <td>{{ rule.predictor_activity.name }}</td>
-            <td>{{ "Day before" if rule.direction == "before" else "Day after" }}</td>
+            <td>
+              <select
+                hx-post="{{ url_for('update_insight_rule_direction', insight_id=insight.id, rule_id=rule.id) }}"
+                hx-trigger="change"
+                hx-target="#insight-rules-list"
+                hx-swap="outerHTML"
+                name="direction"
+              >
+                <option value="before"{% if rule.direction == "before" %} selected{% endif %}>Day before</option>
+                <option value="after"{% if rule.direction == "after" %} selected{% endif %}>Day after</option>
+              </select>
+            </td>
+            <td>
+              <span class="insight-move-buttons">
+                <button
+                  type="button"
+                  hx-post="{{ url_for('move_insight_rule', insight_id=insight.id, rule_id=rule.id) }}"
+                  hx-vals='{"direction": "up"}'
+                  hx-target="#insight-rules-list"
+                  hx-swap="outerHTML"
+                >&uarr;</button>
+                <button
+                  type="button"
+                  hx-post="{{ url_for('move_insight_rule', insight_id=insight.id, rule_id=rule.id) }}"
+                  hx-vals='{"direction": "down"}'
+                  hx-target="#insight-rules-list"
+                  hx-swap="outerHTML"
+                >&darr;</button>
+              </span>
+            </td>
             <td>
               <button
                 type="button"
