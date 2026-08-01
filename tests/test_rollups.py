@@ -169,6 +169,27 @@ def test_get_insight_grids_after_direction(db_session, seed_status_category):
     assert cell.matched_day == day + datetime.timedelta(days=1)
 
 
+def test_get_insight_grids_same_direction(db_session, seed_status_category):
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=did_too_much, entry_date=day),
+            _insight("Bed and did too much, same day", bed, [(did_too_much, "same")]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.predictor_labels == ["Did too much (same day)"]
+    [row] = grid.rows
+    [cell] = row.predictor_cells
+    assert cell.count == 1
+    assert cell.matched_day == day
+
+
 def test_get_insight_grids_negated_leg_matches_when_predictor_never_checked(
     db_session, seed_status_category
 ):
@@ -363,27 +384,6 @@ def test_get_insight_grids_one_grid_per_insight_in_sort_order(db_session, seed_s
     assert [g.name for g in grids] == ["First", "Second"]
 
 
-def test_get_insight_grids_previous_day_total_uses_scored_categories(
-    db_session, seed_categories, seed_status_category
-):
-    morning_routine = seed_categories["home"].activities[0]
-    bed, did_too_much = seed_status_category.activities
-    day = datetime.date(2026, 7, 2)
-    db_session.add_all(
-        [
-            Entry(activity=morning_routine, entry_date=day - datetime.timedelta(days=1)),
-            Entry(activity=bed, entry_date=day),
-            _insight("My Insight", bed, [(did_too_much, "before")]),
-        ]
-    )
-    db_session.commit()
-
-    [grid] = get_insight_grids(db_session, _all_insights(db_session))
-
-    [row] = grid.rows
-    assert row.previous_day_total == 1
-
-
 def test_get_insight_grids_week_granularity_counts_matching_days_in_the_week(
     db_session, seed_status_category
 ):
@@ -411,7 +411,6 @@ def test_get_insight_grids_week_granularity_counts_matching_days_in_the_week(
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 6, 29)  # the Monday of that week
-    assert row.previous_day_total is None
     [cell] = row.predictor_cells
     assert cell.count == 1
     assert cell.matched_day is None  # aggregated counts don't link to a single date
@@ -442,7 +441,6 @@ def test_get_insight_grids_month_granularity_counts_matching_days_in_the_month(
     assert len(grid.rows) == 1
     [row] = grid.rows
     assert row.period_start == datetime.date(2026, 7, 1)
-    assert row.previous_day_total is None
     [cell] = row.predictor_cells
     assert cell.count == 2
 

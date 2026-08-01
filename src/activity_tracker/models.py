@@ -95,9 +95,12 @@ class InsightRule(Base):
     # category checked on the offset day".
     predictor_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
     predictor_category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), default=None)
-    direction: Mapped[str]  # "before" or "after" — predictor checked the day before/after target
-    # When True, a day matches when the predictor was NOT checked on the
-    # offset day, instead of when it was.
+    direction: Mapped[str]  # "before", "after", or "same" — predictor checked the day before/after/of the target
+    # Legacy: when True, a day matches when the predictor was NOT checked on
+    # the offset day, instead of when it was. No longer settable from the UI
+    # (predictors don't need a negative option) — kept for rows created
+    # before that was removed, since this repo never drops columns holding
+    # already-configured data.
     negate: Mapped[bool] = mapped_column(default=False)
     sort_order: Mapped[int] = mapped_column(default=0)
 

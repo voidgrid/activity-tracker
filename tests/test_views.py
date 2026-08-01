@@ -194,23 +194,6 @@ def test_insights_view_insight_grid_marks_unmatched_day(client, engine, seed_cat
     assert "&mdash;".encode() in response.data
 
 
-def test_insights_view_insight_grid_shows_previous_day_total(
-    client, engine, seed_categories, seed_status_category
-):
-    morning_routine = seed_categories["home"].activities[0]
-    bed, did_too_much = seed_status_category.activities
-    _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
-    client.post(f"/entry/{DAY.isoformat()}/activities/{morning_routine.id}/toggle")
-    client.post(
-        f"/entry/{(DAY + datetime.timedelta(days=1)).isoformat()}/activities/{bed.id}/toggle"
-    )
-
-    response = client.get("/insights")
-
-    assert response.status_code == 200
-    assert b">1<" in response.data
-
-
 def test_insights_view_no_data(client, seed_categories, seed_status_category):
     response = client.get("/insights")
 
@@ -415,6 +398,23 @@ def test_create_insight_leg_allows_any_activity_pair(client, engine, seed_catego
         assert session.query(InsightRule).count() == 1
 
 
+def test_create_insight_leg_allows_same_day_direction(client, engine, seed_categories):
+    walked_the_dog = seed_categories["exercise"].activities[0]
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "same"},
+    )
+
+    assert response.status_code == 200
+    assert b"Same day" in response.data
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        assert rule.direction == "same"
+
+
 def test_create_insight_leg_duplicate_is_a_noop(client, engine, seed_categories):
     walked_the_dog = seed_categories["exercise"].activities[0]
     morning_routine = seed_categories["home"].activities[0]
@@ -429,34 +429,11 @@ def test_create_insight_leg_duplicate_is_a_noop(client, engine, seed_categories)
         assert session.query(InsightRule).count() == 1
 
 
-def test_create_insight_leg_with_negate_checkbox(client, engine, seed_categories):
+def test_create_insight_leg_ignores_negate_field(client, engine, seed_categories):
     walked_the_dog = seed_categories["exercise"].activities[0]
     morning_routine = seed_categories["home"].activities[0]
     insight_id = _add_insight(engine, "My Insight", morning_routine)
 
-    response = client.post(
-        f"/insights/rules/{insight_id}/legs",
-        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before", "negate": "on"},
-    )
-
-    assert response.status_code == 200
-    assert b"Not checked" in response.data
-    with make_session_factory(engine)() as session:
-        [rule] = session.query(InsightRule).all()
-        assert rule.negate is True
-
-
-def test_create_insight_leg_same_predictor_direction_different_negate_both_allowed(
-    client, engine, seed_categories
-):
-    walked_the_dog = seed_categories["exercise"].activities[0]
-    morning_routine = seed_categories["home"].activities[0]
-    insight_id = _add_insight(engine, "My Insight", morning_routine)
-
-    client.post(
-        f"/insights/rules/{insight_id}/legs",
-        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before"},
-    )
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
         data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before", "negate": "on"},
@@ -464,7 +441,8 @@ def test_create_insight_leg_same_predictor_direction_different_negate_both_allow
 
     assert response.status_code == 200
     with make_session_factory(engine)() as session:
-        assert session.query(InsightRule).count() == 2
+        [rule] = session.query(InsightRule).all()
+        assert rule.negate is False
 
 
 def test_create_insight_leg_rejects_predictor_equal_focus(client, engine, seed_categories):
@@ -770,54 +748,6 @@ def test_update_insight_rule_direction_rejects_conflict(client, engine, seed_cat
     )
 
     assert response.status_code == 400
-
-
-def test_toggle_insight_rule_negate_flips_in_place(client, engine, seed_categories):
-    morning_routine = seed_categories["home"].activities[0]
-    walked_the_dog = seed_categories["exercise"].activities[0]
-    insight_id = _add_insight(engine, "My Insight", morning_routine, [(walked_the_dog, "before")])
-    with make_session_factory(engine)() as session:
-        [rule] = session.query(InsightRule).all()
-        rule_id = rule.id
-
-    response = client.post(f"/insights/rules/{insight_id}/legs/{rule_id}/negate")
-
-    assert response.status_code == 200
-    with make_session_factory(engine)() as session:
-        assert session.get(InsightRule, rule_id).negate is True
-
-    response = client.post(f"/insights/rules/{insight_id}/legs/{rule_id}/negate")
-
-    assert response.status_code == 200
-    with make_session_factory(engine)() as session:
-        assert session.get(InsightRule, rule_id).negate is False
-
-
-def test_toggle_insight_rule_negate_rejects_conflict(client, engine, seed_categories):
-    morning_routine = seed_categories["home"].activities[0]
-    walked_the_dog = seed_categories["exercise"].activities[0]
-    insight_id = _add_insight(
-        engine,
-        "My Insight",
-        morning_routine,
-        [(walked_the_dog, "before", False), (walked_the_dog, "before", True)],
-    )
-    with make_session_factory(engine)() as session:
-        rules = session.query(InsightRule).filter(InsightRule.insight_id == insight_id).all()
-        positive_rule_id = next(r.id for r in rules if r.negate is False)
-
-    response = client.post(f"/insights/rules/{insight_id}/legs/{positive_rule_id}/negate")
-
-    assert response.status_code == 400
-
-
-def test_toggle_insight_rule_negate_unknown_id_is_404(client, engine, seed_categories):
-    morning_routine = seed_categories["home"].activities[0]
-    insight_id = _add_insight(engine, "My Insight", morning_routine)
-
-    response = client.post(f"/insights/rules/{insight_id}/legs/999/negate")
-
-    assert response.status_code == 404
 
 
 def test_move_insight_rule_swaps_sort_order_within_insight(client, engine, seed_categories):

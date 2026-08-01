@@ -161,8 +161,6 @@ class InsightGridRow:
     period_start: datetime.date
     label: str
     predictor_cells: list[InsightGridCell]  # aligned with InsightGrid.predictor_labels
-    # Only populated at day granularity — see get_insight_grids docstring.
-    previous_day_total: int | None
 
 
 @dataclass
@@ -216,15 +214,18 @@ def get_insight_grids(
     e.g. a focus of the "Out of the House" category with `focus_negate=True`
     surfaces "days I didn't leave the house". A leg's predictor is likewise
     either a single activity or a whole category. A leg's column label is
-    "{predictor name} (day before)" or "(day after)" depending on its
-    `direction`, so the same predictor can appear twice under one insight
-    with different directions — and "(not day before)"/"(not day after)"
-    when the leg's `negate` is set, in which case a day matches when the
+    "{predictor name} (day before)", "(day after)", or "(same day)"
+    depending on its `direction`, so the same predictor can appear twice
+    under one insight with different directions — and "(not day before)"/
+    "(not day after)"/"(not same day)" for legacy legs with `negate` set
+    (no longer settable from the UI — predictors don't need a negative
+    option — but still honored for rows created before that was removed),
+    in which case a day matches when the
     predictor was *not* checked on the offset day instead of when it was
     (e.g. "headache days without a preceding Took Edible"). A cell counts how
     many of the row's period's focus-check days had that leg's predictor
     checked (or, if `negate`, NOT checked) on the offset day implied by its
-    direction ("before" -> day - 1, "after" -> day + 1) — at day granularity
+    direction ("before" -> day - 1, "after" -> day + 1, "same" -> day + 0) — at day granularity
     this degrades to 0 or 1 (matching the single day), at week/month it
     aggregates across every matching day in the period, rather than
     comparing to the *previous*/*next* period as a whole (which doesn't tell
@@ -235,12 +236,9 @@ def get_insight_grids(
     (at least one leg's count > 0 for that period) — periods where the focus
     activity fired with nothing correlating on any leg are dropped rather
     than padded out with all-zero rows; a period that does get a row can
-    still show 0 in some of its columns, just not all of them. Day rows also
-    carry the previous day's total score (scored categories only) —
-    week/month rows don't, since "previous week/month total" isn't a
-    meaningful reflection of these per-day matches. Every `Insight` passed in
-    produces a grid (even with empty legs/rows) — the caller decides which
-    insights to show."""
+    still show 0 in some of its columns, just not all of them. Every
+    `Insight` passed in produces a grid (even with empty legs/rows) — the
+    caller decides which insights to show."""
     grids = []
     for insight in insights:
         focus_checked_days = _checked_days_for(
@@ -268,8 +266,8 @@ def get_insight_grids(
             else:
                 predictor = session.get(Category, rule.predictor_category_id)
             days = _checked_days_for(session, rule.predictor_activity_id, rule.predictor_category_id)
-            offset = -1 if rule.direction == "before" else 1
-            suffix = "day before" if rule.direction == "before" else "day after"
+            offset = {"before": -1, "after": 1, "same": 0}[rule.direction]
+            suffix = {"before": "day before", "after": "day after", "same": "same day"}[rule.direction]
             if rule.negate:
                 suffix = f"not {suffix}"
             predictor_labels.append(f"{predictor.name} ({suffix})" if predictor else f"? ({suffix})")
@@ -298,11 +296,6 @@ def get_insight_grids(
                     )
                 )
 
-            previous_day_total = (
-                total_score(get_range_summaries(session, period_start - datetime.timedelta(days=1), period_start - datetime.timedelta(days=1)))
-                if granularity == "day"
-                else None
-            )
             if granularity != "day" and not any(c.count > 0 for c in cells):
                 continue
 
@@ -311,7 +304,6 @@ def get_insight_grids(
                     period_start=period_start,
                     label=_period_label(period_start, granularity, week_start),
                     predictor_cells=cells,
-                    previous_day_total=previous_day_total,
                 )
             )
         grids.append(

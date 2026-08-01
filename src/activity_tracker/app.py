@@ -23,7 +23,7 @@ from activity_tracker.rollups import week_bounds as _week_bounds
 # yellow/red/green, which read as warning/status colors.
 CATEGORY_COLORS = ["#4a7fd6", "#8a5fd6", "#2fa9a0", "#d64a9a"]
 
-INSIGHT_DIRECTIONS = ("before", "after")
+INSIGHT_DIRECTIONS = ("before", "after", "same")
 
 INSIGHT_GRANULARITIES = ("day", "week", "month")
 
@@ -725,7 +725,6 @@ def create_app(config: type[Config] = Config) -> Flask:
         direction = request.form.get("direction")
         if direction not in INSIGHT_DIRECTIONS:
             abort(400)
-        negate = request.form.get("negate") == "on"
         if same_target(predictor_activity_id, predictor_category_id, insight.focus_activity_id, insight.focus_category_id):
             abort(400)
 
@@ -736,7 +735,6 @@ def create_app(config: type[Config] = Config) -> Flask:
                 InsightRule.predictor_activity_id == predictor_activity_id,
                 InsightRule.predictor_category_id == predictor_category_id,
                 InsightRule.direction == direction,
-                InsightRule.negate == negate,
             )
             .one_or_none()
         )
@@ -751,7 +749,6 @@ def create_app(config: type[Config] = Config) -> Flask:
                     predictor_activity_id=predictor_activity_id,
                     predictor_category_id=predictor_category_id,
                     direction=direction,
-                    negate=negate,
                     sort_order=(max_sort_order or 0) + 1,
                 )
             )
@@ -789,7 +786,6 @@ def create_app(config: type[Config] = Config) -> Flask:
                 InsightRule.predictor_activity_id == rule.predictor_activity_id,
                 InsightRule.predictor_category_id == rule.predictor_category_id,
                 InsightRule.direction == direction,
-                InsightRule.negate == rule.negate,
                 InsightRule.id != rule_id,
             )
             .one_or_none()
@@ -798,34 +794,6 @@ def create_app(config: type[Config] = Config) -> Flask:
             abort(400)
 
         rule.direction = direction
-        session.commit()
-
-        return render_template("_insight_rules_list.html", **insight_rules_context(session))
-
-    @app.post("/insights/rules/<int:insight_id>/legs/<int:rule_id>/negate")
-    def toggle_insight_rule_negate(insight_id, rule_id):
-        session = get_session()
-        rule = session.get(InsightRule, rule_id)
-        if rule is None or rule.insight_id != insight_id:
-            abort(404)
-
-        new_negate = not rule.negate
-        conflict = (
-            session.query(InsightRule)
-            .filter(
-                InsightRule.insight_id == insight_id,
-                InsightRule.predictor_activity_id == rule.predictor_activity_id,
-                InsightRule.predictor_category_id == rule.predictor_category_id,
-                InsightRule.direction == rule.direction,
-                InsightRule.negate == new_negate,
-                InsightRule.id != rule_id,
-            )
-            .one_or_none()
-        )
-        if conflict is not None:
-            abort(400)
-
-        rule.negate = new_negate
         session.commit()
 
         return render_template("_insight_rules_list.html", **insight_rules_context(session))
