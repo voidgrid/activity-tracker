@@ -1,3 +1,18 @@
+{% macro target_options(categories, selected_activity_id=none, selected_category_id=none) %}
+  {% for category in categories %}
+  <optgroup label="{{ category.name }}">
+    {% for activity in category.activities if activity.is_active %}
+    <option value="activity:{{ activity.id }}"{% if activity.id == selected_activity_id %} selected{% endif %}>{{ activity.name }}</option>
+    {% endfor %}
+  </optgroup>
+  {% endfor %}
+  <optgroup label="Categories">
+    {% for category in categories %}
+    <option value="category:{{ category.id }}"{% if category.id == selected_category_id %} selected{% endif %}>{{ category.name }} (any activity)</option>
+    {% endfor %}
+  </optgroup>
+{% endmacro %}
+
 <div id="insight-rules-list">
   {% if not insights %}
   <p class="empty-state">No insights defined yet — create one below.</p>
@@ -34,22 +49,23 @@
     </div>
 
     <label class="insight-focus-label">
-      Focus activity
+      Focus
       <select
         hx-post="{{ url_for('change_insight_focus', insight_id=insight.id) }}"
         hx-trigger="change"
         hx-target="#insight-rules-list"
         hx-swap="outerHTML"
-        name="focus_activity_id"
+        name="focus_target"
       >
-        {% for category in categories %}
-        <optgroup label="{{ category.name }}">
-          {% for activity in category.activities if activity.is_active %}
-          <option value="{{ activity.id }}"{% if activity.id == insight.focus_activity_id %} selected{% endif %}>{{ activity.name }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endfor %}
+        {{ target_options(categories, insight.focus_activity_id, insight.focus_category_id) }}
       </select>
+      <button
+        type="button"
+        class="insight-rule-delete"
+        hx-post="{{ url_for('toggle_insight_focus_negate', insight_id=insight.id) }}"
+        hx-target="#insight-rules-list"
+        hx-swap="outerHTML"
+      >{{ "Not checked" if insight.focus_negate else "Checked" }}</button>
     </label>
 
     {% if insight.rules %}
@@ -67,7 +83,7 @@
         <tbody>
           {% for rule in insight.rules %}
           <tr>
-            <td>{{ rule.predictor_activity.name }}</td>
+            <td>{{ rule.predictor_activity.name if rule.predictor_activity else rule.predictor_category.name }}</td>
             <td>
               <select
                 hx-post="{{ url_for('update_insight_rule_direction', insight_id=insight.id, rule_id=rule.id) }}"
@@ -131,21 +147,15 @@
     >
       <label>
         Predictor
-        <select name="predictor_activity_id" required>
-          {% for category in categories %}
-          <optgroup label="{{ category.name }}">
-            {% for activity in category.activities if activity.is_active %}
-            <option value="{{ activity.id }}">{{ activity.name }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endfor %}
+        <select name="predictor_target" required>
+          {{ target_options(categories) }}
         </select>
       </label>
       <label>
         Direction
         <select name="direction" required>
-          <option value="before">day before {{ insight.focus_activity.name }}</option>
-          <option value="after">day after {{ insight.focus_activity.name }}</option>
+          <option value="before">day before</option>
+          <option value="after">day after</option>
         </select>
       </label>
       <label class="insight-focus-label">
@@ -178,16 +188,14 @@
         <input type="text" name="name" required placeholder="took edible &rarr; headache &larr; wanted to go back to sleep">
       </label>
       <label>
-        Focus activity
-        <select name="focus_activity_id" required>
-          {% for category in categories %}
-          <optgroup label="{{ category.name }}">
-            {% for activity in category.activities if activity.is_active %}
-            <option value="{{ activity.id }}">{{ activity.name }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endfor %}
+        Focus
+        <select name="focus_target" required>
+          {{ target_options(categories) }}
         </select>
+      </label>
+      <label class="insight-focus-label">
+        <input type="checkbox" name="focus_negate">
+        Not checked
       </label>
       <button type="submit">Create insight</button>
     </form>

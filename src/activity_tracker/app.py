@@ -395,6 +395,37 @@ def create_app(config: type[Config] = Config) -> Flask:
             item.sort_order, neighbor.sort_order = neighbor.sort_order, item.sort_order
             session.commit()
 
+    def parse_target(session, value: str | None) -> tuple[int | None, int | None]:
+        """Parse an "activity:<id>" or "category:<id>" select value (used
+        for insight focus/predictor pickers) into (activity_id,
+        category_id). Aborts 400 on anything malformed or unknown."""
+        if not value or ":" not in value:
+            abort(400)
+        kind, _, raw_id = value.partition(":")
+        try:
+            target_id = int(raw_id)
+        except ValueError:
+            abort(400)
+        if kind == "activity":
+            if session.get(Activity, target_id) is None:
+                abort(400)
+            return target_id, None
+        if kind == "category":
+            if session.get(Category, target_id) is None:
+                abort(400)
+            return None, target_id
+        abort(400)
+
+    def same_target(
+        a_activity_id: int | None, a_category_id: int | None,
+        b_activity_id: int | None, b_category_id: int | None,
+    ) -> bool:
+        """True if both (activity_id, category_id) pairs refer to the same
+        activity or the same category."""
+        if a_activity_id is not None and a_activity_id == b_activity_id:
+            return True
+        return a_category_id is not None and a_category_id == b_category_id
+
     @app.get("/activities")
     def activities_view():
         session = get_session()
@@ -587,18 +618,20 @@ def create_app(config: type[Config] = Config) -> Flask:
         name = (request.form.get("name") or "").strip()
         if not name:
             abort(400)
-        try:
-            focus_activity_id = int(request.form["focus_activity_id"])
-        except (KeyError, ValueError):
-            abort(400)
-        if session.get(Activity, focus_activity_id) is None:
-            abort(400)
+        focus_activity_id, focus_category_id = parse_target(session, request.form.get("focus_target"))
+        focus_negate = request.form.get("focus_negate") == "on"
         if session.query(Insight).filter(Insight.name == name).one_or_none() is not None:
             abort(400)
 
         max_sort_order = session.query(func.max(Insight.sort_order)).scalar()
         session.add(
-            Insight(name=name, focus_activity_id=focus_activity_id, sort_order=(max_sort_order or 0) + 1)
+            Insight(
+                name=name,
+                focus_activity_id=focus_activity_id,
+                focus_category_id=focus_category_id,
+                focus_negate=focus_negate,
+                sort_order=(max_sort_order or 0) + 1,
+            )
         )
         session.commit()
 
@@ -642,18 +675,29 @@ def create_app(config: type[Config] = Config) -> Flask:
         if insight is None:
             abort(404)
 
-        try:
-            focus_activity_id = int(request.form["focus_activity_id"])
-        except (KeyError, ValueError):
-            abort(400)
-        if session.get(Activity, focus_activity_id) is None:
-            abort(400)
-        if any(rule.predictor_activity_id == focus_activity_id for rule in insight.rules):
+        focus_activity_id, focus_category_id = parse_target(session, request.form.get("focus_target"))
+        if any(
+            same_target(focus_activity_id, focus_category_id, rule.predictor_activity_id, rule.predictor_category_id)
+            for rule in insight.rules
+        ):
             abort(400)
 
         insight.focus_activity_id = focus_activity_id
+        insight.focus_category_id = focus_category_id
         for rule in insight.rules:
             rule.target_activity_id = focus_activity_id
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/focus-negate")
+    def toggle_insight_focus_negate(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        insight.focus_negate = not insight.focus_negate
         session.commit()
 
         return render_template("_insight_rules_list.html", **insight_rules_context(session))
@@ -677,17 +721,12 @@ def create_app(config: type[Config] = Config) -> Flask:
         if insight is None:
             abort(404)
 
-        try:
-            predictor_activity_id = int(request.form["predictor_activity_id"])
-        except (KeyError, ValueError):
-            abort(400)
+        predictor_activity_id, predictor_category_id = parse_target(session, request.form.get("predictor_target"))
         direction = request.form.get("direction")
         if direction not in INSIGHT_DIRECTIONS:
             abort(400)
         negate = request.form.get("negate") == "on"
-        if predictor_activity_id == insight.focus_activity_id:
-            abort(400)
-        if session.get(Activity, predictor_activity_id) is None:
+        if same_target(predictor_activity_id, predictor_category_id, insight.focus_activity_id, insight.focus_category_id):
             abort(400)
 
         existing = (
@@ -695,6 +734,7 @@ def create_app(config: type[Config] = Config) -> Flask:
             .filter(
                 InsightRule.insight_id == insight_id,
                 InsightRule.predictor_activity_id == predictor_activity_id,
+                InsightRule.predictor_category_id == predictor_category_id,
                 InsightRule.direction == direction,
                 InsightRule.negate == negate,
             )
@@ -709,6 +749,7 @@ def create_app(config: type[Config] = Config) -> Flask:
                     insight_id=insight_id,
                     target_activity_id=insight.focus_activity_id,
                     predictor_activity_id=predictor_activity_id,
+                    predictor_category_id=predictor_category_id,
                     direction=direction,
                     negate=negate,
                     sort_order=(max_sort_order or 0) + 1,
@@ -746,6 +787,7 @@ def create_app(config: type[Config] = Config) -> Flask:
             .filter(
                 InsightRule.insight_id == insight_id,
                 InsightRule.predictor_activity_id == rule.predictor_activity_id,
+                InsightRule.predictor_category_id == rule.predictor_category_id,
                 InsightRule.direction == direction,
                 InsightRule.negate == rule.negate,
                 InsightRule.id != rule_id,
@@ -773,6 +815,7 @@ def create_app(config: type[Config] = Config) -> Flask:
             .filter(
                 InsightRule.insight_id == insight_id,
                 InsightRule.predictor_activity_id == rule.predictor_activity_id,
+                InsightRule.predictor_category_id == rule.predictor_category_id,
                 InsightRule.direction == rule.direction,
                 InsightRule.negate == new_negate,
                 InsightRule.id != rule_id,

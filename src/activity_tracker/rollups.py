@@ -172,6 +172,31 @@ class InsightGrid:
     rows: list[InsightGridRow]
 
 
+def _checked_days_for(session: Session, activity_id: int | None, category_id: int | None) -> set[datetime.date]:
+    """Days something was checked for a focus/predictor target — either a
+    single activity, or (if activity_id is None) any activity in the given
+    category."""
+    if activity_id is not None:
+        return set(session.scalars(select(Entry.entry_date).where(Entry.activity_id == activity_id)))
+    return set(
+        session.scalars(
+            select(Entry.entry_date)
+            .join(Activity, Entry.activity_id == Activity.id)
+            .where(Activity.category_id == category_id)
+        )
+    )
+
+
+def _all_entry_date_bounds(session: Session) -> tuple[datetime.date, datetime.date] | None:
+    """(earliest entry_date across every activity, today), or None if there
+    are no entries at all yet — the candidate day range for a negated
+    focus's "days it wasn't checked" rows."""
+    earliest = session.scalar(select(func.min(Entry.entry_date)))
+    if earliest is None:
+        return None
+    return earliest, datetime.date.today()
+
+
 def get_insight_grids(
     session: Session,
     insights: list[Insight],
@@ -181,21 +206,29 @@ def get_insight_grids(
     """One grid per `Insight` (in `insights` order — pass them pre-sorted by
     `sort_order`), one row per period, one column per leg (`InsightRule`)
     attached to that insight. `grid.name` is the insight's own user-chosen
-    name, not derived from any activity. Rows are the insight's
-    `focus_activity`'s checked days. A leg's column label is "{predictor
-    name} (day before)" or "(day after)" depending on its `direction`, so the
-    same predictor can appear twice under one insight with different
-    directions — and "(not day before)"/"(not day after)" when `negate` is
-    set, in which case a day matches when the predictor was *not* checked on
-    the offset day instead of when it was (e.g. "headache days without a
-    preceding Took Edible"). A cell counts how many of the row's period's
-    focus-check days had that leg's predictor checked (or, if `negate`, NOT
-    checked) on the offset day implied by its direction ("before" -> day - 1,
-    "after" -> day + 1) — at day granularity this degrades to 0 or 1
-    (matching the single day), at week/month it aggregates across every
-    matching day in the period, rather than comparing to the
-    *previous*/*next* period as a whole (which doesn't tell you which days
-    of the week/month actually matched). At day granularity,
+    name, not derived from any activity/category. Rows are the insight's
+    focus's checked days — the focus is either a single activity
+    (`focus_activity_id`) or a whole category (`focus_category_id`, meaning
+    "any activity in this category checked that day", via
+    `_checked_days_for`); if `focus_negate` is set, rows are instead every
+    day the focus was *not* checked, across the full range returned by
+    `_all_entry_date_bounds` (the earliest entry ever recorded to today) —
+    e.g. a focus of the "Out of the House" category with `focus_negate=True`
+    surfaces "days I didn't leave the house". A leg's predictor is likewise
+    either a single activity or a whole category. A leg's column label is
+    "{predictor name} (day before)" or "(day after)" depending on its
+    `direction`, so the same predictor can appear twice under one insight
+    with different directions — and "(not day before)"/"(not day after)"
+    when the leg's `negate` is set, in which case a day matches when the
+    predictor was *not* checked on the offset day instead of when it was
+    (e.g. "headache days without a preceding Took Edible"). A cell counts how
+    many of the row's period's focus-check days had that leg's predictor
+    checked (or, if `negate`, NOT checked) on the offset day implied by its
+    direction ("before" -> day - 1, "after" -> day + 1) — at day granularity
+    this degrades to 0 or 1 (matching the single day), at week/month it
+    aggregates across every matching day in the period, rather than
+    comparing to the *previous*/*next* period as a whole (which doesn't tell
+    you which days of the week/month actually matched). At day granularity,
     every day the focus activity was checked gets a row, correlated or not
     (a mismatch is still useful there — see the "—" cells). At week/month
     granularity, a period only gets a row if it contains *some* correlation
@@ -210,22 +243,31 @@ def get_insight_grids(
     insights to show."""
     grids = []
     for insight in insights:
-        focus_id = insight.focus_activity_id
-        checked_days = sorted(
-            session.scalars(select(Entry.entry_date).where(Entry.activity_id == focus_id))
+        focus_checked_days = _checked_days_for(
+            session, insight.focus_activity_id, insight.focus_category_id
         )
+        if insight.focus_negate:
+            bounds = _all_entry_date_bounds(session)
+            if bounds is None:
+                checked_days = []
+            else:
+                start, end = bounds
+                num_days = (end - start).days + 1
+                all_days = {start + datetime.timedelta(days=i) for i in range(num_days)}
+                checked_days = sorted(all_days - focus_checked_days)
+        else:
+            checked_days = sorted(focus_checked_days)
 
         predictor_labels = []
         offsets = []
         negates = []
         predictor_day_sets = []
         for rule in sorted(insight.rules, key=lambda r: r.sort_order):
-            predictor = session.get(Activity, rule.predictor_activity_id)
-            days = set(
-                session.scalars(
-                    select(Entry.entry_date).where(Entry.activity_id == rule.predictor_activity_id)
-                )
-            )
+            if rule.predictor_activity_id is not None:
+                predictor = session.get(Activity, rule.predictor_activity_id)
+            else:
+                predictor = session.get(Category, rule.predictor_category_id)
+            days = _checked_days_for(session, rule.predictor_activity_id, rule.predictor_category_id)
             offset = -1 if rule.direction == "before" else 1
             suffix = "day before" if rule.direction == "before" else "day after"
             if rule.negate:

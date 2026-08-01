@@ -243,6 +243,101 @@ def test_get_insight_grids_produces_a_grid_for_insights_with_no_legs(db_session,
     assert grid.predictor_labels == []
 
 
+def test_get_insight_grids_category_focus_matches_any_activity_in_category(
+    db_session, seed_categories, seed_status_category
+):
+    exercise = seed_categories["exercise"]
+    walked_the_dog = exercise.activities[0]
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    insight = Insight(name="Exercised", focus_category_id=exercise.id)
+    insight.rules.append(
+        InsightRule(predictor_activity_id=did_too_much.id, direction="before")
+    )
+    db_session.add_all(
+        [
+            Entry(activity=walked_the_dog, entry_date=day),
+            Entry(activity=did_too_much, entry_date=day - datetime.timedelta(days=1)),
+            insight,
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    [row] = grid.rows
+    assert row.period_start == day
+    assert row.predictor_cells[0].count == 1
+
+
+def test_get_insight_grids_category_predictor_matches_any_activity_in_category(
+    db_session, seed_categories, seed_status_category
+):
+    exercise = seed_categories["exercise"]
+    walked_the_dog = exercise.activities[0]
+    bed, _ = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    insight = Insight(name="Bed after exercise", focus_activity_id=bed.id)
+    insight.rules.append(
+        InsightRule(predictor_category_id=exercise.id, direction="before")
+    )
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=walked_the_dog, entry_date=day - datetime.timedelta(days=1)),
+            insight,
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.predictor_labels == ["Exercise (day before)"]
+    [row] = grid.rows
+    assert row.predictor_cells[0].count == 1
+
+
+def test_get_insight_grids_negated_focus_rows_are_days_not_checked(
+    db_session, seed_categories
+):
+    home = seed_categories["home"]
+    morning_routine = home.activities[0]
+    db_session.add_all(
+        [
+            Entry(activity=morning_routine, entry_date=datetime.date(2026, 7, 1)),
+            Entry(activity=morning_routine, entry_date=datetime.date(2026, 7, 3)),
+            Insight(name="Skipped morning routine", focus_activity_id=morning_routine.id, focus_negate=True),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    # global entry range is 2026-07-01..today(mocked via db date is real today,
+    # but only checked days are 07-01 and 07-03, so the complement within
+    # that narrow range is just 07-02) — assert 07-02 is a row and the
+    # checked days are not.
+    row_days = {r.period_start for r in grid.rows}
+    assert datetime.date(2026, 7, 2) in row_days
+    assert datetime.date(2026, 7, 1) not in row_days
+    assert datetime.date(2026, 7, 3) not in row_days
+
+
+def test_get_insight_grids_negated_focus_with_no_entries_anywhere_is_empty(db_session, seed_categories):
+    db_session.add(
+        Insight(
+            name="Nothing yet",
+            focus_activity_id=seed_categories["home"].activities[0].id,
+            focus_negate=True,
+        )
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.rows == []
+
+
 def test_get_insight_grids_name_independent_of_focus_activity_name(db_session, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     db_session.add(_insight("took edible -> bed", bed, [(did_too_much, "before")]))

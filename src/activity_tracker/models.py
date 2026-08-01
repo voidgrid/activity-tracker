@@ -57,10 +57,18 @@ class Insight(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
-    focus_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    # Exactly one of focus_activity_id/focus_category_id is set (enforced in
+    # app.py, not a DB constraint). A category focus means "any activity in
+    # this category checked that day".
+    focus_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
+    focus_category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), default=None)
+    # When True, rows are days the focus was NOT checked (over every day
+    # from the first entry ever recorded to today), instead of days it was.
+    focus_negate: Mapped[bool] = mapped_column(default=False)
     sort_order: Mapped[int] = mapped_column(default=0)
 
-    focus_activity: Mapped[Activity] = relationship(foreign_keys=[focus_activity_id])
+    focus_activity: Mapped[Activity | None] = relationship(foreign_keys=[focus_activity_id])
+    focus_category: Mapped[Category | None] = relationship(foreign_keys=[focus_category_id])
     rules: Mapped[list["InsightRule"]] = relationship(
         back_populates="insight", cascade="all, delete-orphan", order_by="InsightRule.sort_order"
     )
@@ -77,12 +85,16 @@ class InsightRule(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     insight_id: Mapped[int] = mapped_column(ForeignKey("insights.id"))
-    # Kept in sync with insight.focus_activity_id at creation time. Predates
-    # Insight (see migration history) — not user-chosen per rule anymore,
-    # but left in place since this repo never drops columns holding
-    # already-configured data.
-    target_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
-    predictor_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
+    # Kept in sync with insight.focus_activity_id at creation time (None if
+    # the focus is a category). Predates Insight (see migration history) —
+    # not user-chosen per rule anymore, but left in place since this repo
+    # never drops columns holding already-configured data.
+    target_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
+    # Exactly one of predictor_activity_id/predictor_category_id is set
+    # (enforced in app.py). A category predictor means "any activity in this
+    # category checked on the offset day".
+    predictor_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
+    predictor_category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), default=None)
     direction: Mapped[str]  # "before" or "after" — predictor checked the day before/after target
     # When True, a day matches when the predictor was NOT checked on the
     # offset day, instead of when it was.
@@ -90,5 +102,6 @@ class InsightRule(Base):
     sort_order: Mapped[int] = mapped_column(default=0)
 
     insight: Mapped[Insight] = relationship(back_populates="rules")
-    target_activity: Mapped[Activity] = relationship(foreign_keys=[target_activity_id])
-    predictor_activity: Mapped[Activity] = relationship(foreign_keys=[predictor_activity_id])
+    target_activity: Mapped[Activity | None] = relationship(foreign_keys=[target_activity_id])
+    predictor_activity: Mapped[Activity | None] = relationship(foreign_keys=[predictor_activity_id])
+    predictor_category: Mapped[Category | None] = relationship(foreign_keys=[predictor_category_id])

@@ -374,7 +374,7 @@ def test_insight_rules_view_lists_categories_for_the_form(
 
 def test_create_insight_requires_unique_name(client, engine, seed_categories):
     morning_routine = seed_categories["home"].activities[0]
-    data = {"name": "My Insight", "focus_activity_id": morning_routine.id}
+    data = {"name": "My Insight", "focus_target": f"activity:{morning_routine.id}"}
 
     response = client.post("/insights/rules", data=data)
     assert response.status_code == 200
@@ -391,7 +391,7 @@ def test_create_insight_rejects_blank_name(client, seed_categories):
     morning_routine = seed_categories["home"].activities[0]
 
     response = client.post(
-        "/insights/rules", data={"name": "  ", "focus_activity_id": morning_routine.id}
+        "/insights/rules", data={"name": "  ", "focus_target": f"activity:{morning_routine.id}"}
     )
 
     assert response.status_code == 400
@@ -404,7 +404,7 @@ def test_create_insight_leg_allows_any_activity_pair(client, engine, seed_catego
 
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "after"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "after"},
     )
 
     assert response.status_code == 200
@@ -419,7 +419,7 @@ def test_create_insight_leg_duplicate_is_a_noop(client, engine, seed_categories)
     walked_the_dog = seed_categories["exercise"].activities[0]
     morning_routine = seed_categories["home"].activities[0]
     insight_id = _add_insight(engine, "My Insight", morning_routine)
-    data = {"predictor_activity_id": walked_the_dog.id, "direction": "before"}
+    data = {"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before"}
 
     client.post(f"/insights/rules/{insight_id}/legs", data=data)
     response = client.post(f"/insights/rules/{insight_id}/legs", data=data)
@@ -436,7 +436,7 @@ def test_create_insight_leg_with_negate_checkbox(client, engine, seed_categories
 
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "before", "negate": "on"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before", "negate": "on"},
     )
 
     assert response.status_code == 200
@@ -455,11 +455,11 @@ def test_create_insight_leg_same_predictor_direction_different_negate_both_allow
 
     client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "before"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before"},
     )
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "before", "negate": "on"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before", "negate": "on"},
     )
 
     assert response.status_code == 200
@@ -473,7 +473,7 @@ def test_create_insight_leg_rejects_predictor_equal_focus(client, engine, seed_c
 
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": morning_routine.id, "direction": "before"},
+        data={"predictor_target": f"activity:{morning_routine.id}", "direction": "before"},
     )
 
     assert response.status_code == 400
@@ -486,7 +486,7 @@ def test_create_insight_leg_rejects_invalid_direction(client, engine, seed_categ
 
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "sideways"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "sideways"},
     )
 
     assert response.status_code == 400
@@ -497,7 +497,7 @@ def test_create_insight_leg_unknown_insight_is_404(client, seed_categories):
 
     response = client.post(
         "/insights/rules/999/legs",
-        data={"predictor_activity_id": walked_the_dog.id, "direction": "before"},
+        data={"predictor_target": f"activity:{walked_the_dog.id}", "direction": "before"},
     )
 
     assert response.status_code == 404
@@ -598,7 +598,7 @@ def test_change_insight_focus_updates_focus_and_legacy_target(client, engine, se
         new_focus_id = new_focus.id
 
     response = client.post(
-        f"/insights/rules/{insight_id}/focus", data={"focus_activity_id": new_focus_id}
+        f"/insights/rules/{insight_id}/focus", data={"focus_target": f"activity:{new_focus_id}"}
     )
 
     assert response.status_code == 200
@@ -614,10 +614,105 @@ def test_change_insight_focus_rejects_conflict_with_existing_predictor(client, e
     insight_id = _add_insight(engine, "My Insight", morning_routine, [(walked_the_dog, "before")])
 
     response = client.post(
-        f"/insights/rules/{insight_id}/focus", data={"focus_activity_id": walked_the_dog.id}
+        f"/insights/rules/{insight_id}/focus", data={"focus_target": f"activity:{walked_the_dog.id}"}
     )
 
     assert response.status_code == 400
+
+
+def test_create_insight_with_category_focus_and_negate(client, engine, seed_categories):
+    exercise_id = seed_categories["exercise"].id
+
+    response = client.post(
+        "/insights/rules",
+        data={
+            "name": "Didn't exercise",
+            "focus_target": f"category:{exercise_id}",
+            "focus_negate": "on",
+        },
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        insight = session.query(Insight).filter_by(name="Didn't exercise").one()
+        assert insight.focus_activity_id is None
+        assert insight.focus_category_id == exercise_id
+        assert insight.focus_negate is True
+
+
+def test_toggle_insight_focus_negate_flips_in_place(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(f"/insights/rules/{insight_id}/focus-negate")
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(Insight, insight_id).focus_negate is True
+
+    response = client.post(f"/insights/rules/{insight_id}/focus-negate")
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        assert session.get(Insight, insight_id).focus_negate is False
+
+
+def test_toggle_insight_focus_negate_unknown_id_is_404(client, seed_categories):
+    response = client.post("/insights/rules/999/focus-negate")
+
+    assert response.status_code == 404
+
+
+def test_create_insight_leg_with_category_predictor(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    exercise_id = seed_categories["exercise"].id
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"category:{exercise_id}", "direction": "before"},
+    )
+
+    assert response.status_code == 200
+    assert b"Exercise" in response.data
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        assert rule.predictor_activity_id is None
+        assert rule.predictor_category_id == exercise_id
+
+
+def test_create_insight_leg_rejects_category_predictor_equal_category_focus(
+    client, engine, seed_categories
+):
+    exercise_id = seed_categories["exercise"].id
+    with make_session_factory(engine)() as session:
+        insight = Insight(name="My Insight", focus_category_id=exercise_id)
+        session.add(insight)
+        session.commit()
+        insight_id = insight.id
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"category:{exercise_id}", "direction": "before"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_change_insight_focus_to_category(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    exercise_id = seed_categories["exercise"].id
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/focus", data={"focus_target": f"category:{exercise_id}"}
+    )
+
+    assert response.status_code == 200
+    with make_session_factory(engine)() as session:
+        insight = session.get(Insight, insight_id)
+        assert insight.focus_activity_id is None
+        assert insight.focus_category_id == exercise_id
 
 
 def test_move_insight_swaps_sort_order(client, engine, seed_categories):

@@ -157,6 +157,41 @@ def test_insight_rule_unique_per_insight_predictor_direction_negate(db_session):
         db_session.commit()
 
 
+def test_insight_can_have_a_category_focus_instead_of_an_activity(db_session):
+    category = Category(name="Out of the House", sort_order=0)
+    category.activities.append(Activity(name="Short Trip", score=1, sort_order=0))
+    db_session.add(category)
+    db_session.commit()
+
+    insight = Insight(name="Left the house", focus_category_id=category.id, focus_negate=True)
+    db_session.add(insight)
+    db_session.commit()
+
+    fetched = db_session.query(Insight).filter_by(name="Left the house").one()
+    assert fetched.focus_activity_id is None
+    assert fetched.focus_category_id == category.id
+    assert fetched.focus_negate is True
+
+
+def test_insight_rule_can_have_a_category_predictor_instead_of_an_activity(db_session):
+    focus, _ = _seed_status_activities(db_session)
+    category = Category(name="Out of the House", sort_order=1)
+    category.activities.append(Activity(name="Short Trip", score=1, sort_order=0))
+    db_session.add(category)
+    db_session.commit()
+
+    insight = Insight(name="My Insight", focus_activity_id=focus.id)
+    insight.rules.append(
+        InsightRule(predictor_category_id=category.id, direction="before", negate=True)
+    )
+    db_session.add(insight)
+    db_session.commit()
+
+    [rule] = db_session.query(InsightRule).all()
+    assert rule.predictor_activity_id is None
+    assert rule.predictor_category_id == category.id
+
+
 def test_deleting_insight_cascades_to_its_rules(db_session):
     focus, predictor = _seed_status_activities(db_session)
     insight = Insight(name="My Insight", focus_activity_id=focus.id)
