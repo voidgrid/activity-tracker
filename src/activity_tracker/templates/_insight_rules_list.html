@@ -61,6 +61,7 @@
             <th scope="col">Direction</th>
             <th scope="col"></th>
             <th scope="col"></th>
+            <th scope="col"></th>
           </tr>
         </thead>
         <tbody>
@@ -78,6 +79,15 @@
                 <option value="before"{% if rule.direction == "before" %} selected{% endif %}>Day before</option>
                 <option value="after"{% if rule.direction == "after" %} selected{% endif %}>Day after</option>
               </select>
+            </td>
+            <td>
+              <button
+                type="button"
+                class="insight-rule-delete"
+                hx-post="{{ url_for('toggle_insight_rule_negate', insight_id=insight.id, rule_id=rule.id) }}"
+                hx-target="#insight-rules-list"
+                hx-swap="outerHTML"
+              >{{ "Not checked" if rule.negate else "Checked" }}</button>
             </td>
             <td>
               <span class="insight-move-buttons">
@@ -137,6 +147,10 @@
           <option value="before">day before {{ insight.focus_activity.name }}</option>
           <option value="after">day after {{ insight.focus_activity.name }}</option>
         </select>
+      </label>
+      <label class="insight-focus-label">
+        <input type="checkbox" name="negate">
+        Not checked
       </label>
       <button type="submit">Add leg</button>
     </form>

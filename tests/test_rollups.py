@@ -13,14 +13,18 @@ from activity_tracker.rollups import (
 
 
 def _insight(name, focus, legs=(), sort_order=0):
-    """legs: iterable of (predictor_activity, direction) tuples."""
+    """legs: iterable of (predictor_activity, direction) or
+    (predictor_activity, direction, negate) tuples."""
     insight = Insight(name=name, focus_activity_id=focus.id, sort_order=sort_order)
-    for i, (predictor, direction) in enumerate(legs):
+    for i, leg in enumerate(legs):
+        predictor, direction, *rest = leg
+        negate = rest[0] if rest else False
         insight.rules.append(
             InsightRule(
                 target_activity_id=focus.id,
                 predictor_activity_id=predictor.id,
                 direction=direction,
+                negate=negate,
                 sort_order=i,
             )
         )
@@ -163,6 +167,50 @@ def test_get_insight_grids_after_direction(db_session, seed_status_category):
     [cell] = row.predictor_cells
     assert cell.count == 1
     assert cell.matched_day == day + datetime.timedelta(days=1)
+
+
+def test_get_insight_grids_negated_leg_matches_when_predictor_never_checked(
+    db_session, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            _insight("Bed without preceding did too much", bed, [(did_too_much, "before", True)]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.predictor_labels == ["Did too much (not day before)"]
+    [row] = grid.rows
+    [cell] = row.predictor_cells
+    assert cell.count == 1
+    assert cell.matched_day == day - datetime.timedelta(days=1)
+
+
+def test_get_insight_grids_negated_leg_does_not_match_when_predictor_checked(
+    db_session, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    day = datetime.date(2026, 7, 2)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=did_too_much, entry_date=day - datetime.timedelta(days=1)),
+            _insight("Bed without preceding did too much", bed, [(did_too_much, "before", True)]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session))
+
+    [row] = grid.rows
+    [cell] = row.predictor_cells
+    assert cell.count == 0
+    assert cell.matched_day is None
 
 
 def test_get_insight_grids_every_leg_is_a_column(db_session, seed_status_category):

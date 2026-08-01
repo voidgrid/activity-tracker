@@ -185,13 +185,17 @@ def get_insight_grids(
     `focus_activity`'s checked days. A leg's column label is "{predictor
     name} (day before)" or "(day after)" depending on its `direction`, so the
     same predictor can appear twice under one insight with different
-    directions. A cell counts how many of the row's period's focus-check days
-    had that leg's predictor checked on the offset day implied by its
-    direction ("before" -> day - 1, "after" -> day + 1) — at day granularity
-    this degrades to 0 or 1 (matching the single day), at week/month it
-    aggregates across every matching day in the period, rather than
-    comparing to the *previous*/*next* period as a whole (which doesn't tell
-    you which days of the week/month actually matched). At day granularity,
+    directions — and "(not day before)"/"(not day after)" when `negate` is
+    set, in which case a day matches when the predictor was *not* checked on
+    the offset day instead of when it was (e.g. "headache days without a
+    preceding Took Edible"). A cell counts how many of the row's period's
+    focus-check days had that leg's predictor checked (or, if `negate`, NOT
+    checked) on the offset day implied by its direction ("before" -> day - 1,
+    "after" -> day + 1) — at day granularity this degrades to 0 or 1
+    (matching the single day), at week/month it aggregates across every
+    matching day in the period, rather than comparing to the
+    *previous*/*next* period as a whole (which doesn't tell you which days
+    of the week/month actually matched). At day granularity,
     every day the focus activity was checked gets a row, correlated or not
     (a mismatch is still useful there — see the "—" cells). At week/month
     granularity, a period only gets a row if it contains *some* correlation
@@ -213,6 +217,7 @@ def get_insight_grids(
 
         predictor_labels = []
         offsets = []
+        negates = []
         predictor_day_sets = []
         for rule in sorted(insight.rules, key=lambda r: r.sort_order):
             predictor = session.get(Activity, rule.predictor_activity_id)
@@ -223,8 +228,11 @@ def get_insight_grids(
             )
             offset = -1 if rule.direction == "before" else 1
             suffix = "day before" if rule.direction == "before" else "day after"
+            if rule.negate:
+                suffix = f"not {suffix}"
             predictor_labels.append(f"{predictor.name} ({suffix})" if predictor else f"? ({suffix})")
             offsets.append(offset)
+            negates.append(rule.negate)
             predictor_day_sets.append(days)
 
         rows = []
@@ -233,11 +241,11 @@ def get_insight_grids(
             days_in_period = [d for d in checked_days if range_start <= d <= range_end]
 
             cells = []
-            for offset, days in zip(offsets, predictor_day_sets):
+            for offset, negate, days in zip(offsets, negates, predictor_day_sets):
                 matched_offset_days = [
                     d + datetime.timedelta(days=offset)
                     for d in days_in_period
-                    if (d + datetime.timedelta(days=offset)) in days
+                    if ((d + datetime.timedelta(days=offset)) in days) != negate
                 ]
                 single_day = matched_offset_days[0] if granularity == "day" and matched_offset_days else None
                 cells.append(

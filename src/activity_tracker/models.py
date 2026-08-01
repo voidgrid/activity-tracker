@@ -70,7 +70,7 @@ class InsightRule(Base):
     __tablename__ = "insight_rules"
     __table_args__ = (
         UniqueConstraint(
-            "insight_id", "predictor_activity_id", "direction",
+            "insight_id", "predictor_activity_id", "direction", "negate",
             name="uq_insight_rule_leg",
         ),
     )
@@ -84,6 +84,9 @@ class InsightRule(Base):
     target_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
     predictor_activity_id: Mapped[int] = mapped_column(ForeignKey("activities.id"))
     direction: Mapped[str]  # "before" or "after" — predictor checked the day before/after target
+    # When True, a day matches when the predictor was NOT checked on the
+    # offset day, instead of when it was.
+    negate: Mapped[bool] = mapped_column(default=False)
     sort_order: Mapped[int] = mapped_column(default=0)
 
     insight: Mapped[Insight] = relationship(back_populates="rules")

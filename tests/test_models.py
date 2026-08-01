@@ -98,6 +98,65 @@ def test_insight_rule_unique_per_insight_predictor_direction(db_session):
         db_session.commit()
 
 
+def test_insight_rule_same_predictor_direction_different_negate_is_allowed(db_session):
+    focus, predictor = _seed_status_activities(db_session)
+    insight = Insight(name="My Insight", focus_activity_id=focus.id)
+    db_session.add(insight)
+    db_session.commit()
+
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+            negate=False,
+        )
+    )
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+            negate=True,
+        )
+    )
+    db_session.commit()
+
+    assert db_session.query(InsightRule).count() == 2
+
+
+def test_insight_rule_unique_per_insight_predictor_direction_negate(db_session):
+    focus, predictor = _seed_status_activities(db_session)
+    insight = Insight(name="My Insight", focus_activity_id=focus.id)
+    db_session.add(insight)
+    db_session.commit()
+
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+            negate=True,
+        )
+    )
+    db_session.commit()
+
+    db_session.add(
+        InsightRule(
+            insight_id=insight.id,
+            target_activity_id=focus.id,
+            predictor_activity_id=predictor.id,
+            direction="before",
+            negate=True,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+
+
 def test_deleting_insight_cascades_to_its_rules(db_session):
     focus, predictor = _seed_status_activities(db_session)
     insight = Insight(name="My Insight", focus_activity_id=focus.id)
