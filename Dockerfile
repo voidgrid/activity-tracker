@@ -15,4 +15,4 @@ ENV PATH="/app/.venv/bin:${PATH}"
 EXPOSE 8000
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["gunicorn", "activity_tracker.wsgi:app", "--bind", "0.0.0.0:8000", "--workers", "2"]
+CMD ["gunicorn", "activity_tracker.wsgi:app", "--bind", "0.0.0.0:8000", "--workers", "1"]
