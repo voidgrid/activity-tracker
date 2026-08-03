@@ -5,9 +5,12 @@ from activity_tracker.config import Config
 
 
 def make_engine(database_url: str | None = None):
-    engine = create_engine(database_url or Config.DATABASE_URL)
+    database_url = database_url or Config.DATABASE_URL
+    is_sqlite = database_url.startswith("sqlite")
+    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    engine = create_engine(database_url, connect_args=connect_args)
 
-    if engine.url.get_backend_name() == "sqlite":
+    if is_sqlite:
 
         @event.listens_for(engine, "connect")
         def _set_sqlite_pragma(dbapi_connection, connection_record):
