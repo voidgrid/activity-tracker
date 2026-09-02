@@ -929,3 +929,93 @@ def test_move_category_swaps_sort_order(client, engine, seed_categories):
         home = session.get(Category, home_id)
         exercise = session.get(Category, exercise_id)
         assert exercise.sort_order < home.sort_order
+
+
+def _create_window_insight(client, name="Bed window", window_days=3):
+    response = client.post(
+        "/insights/rules", data={"name": name, "window_days": window_days}
+    )
+    assert response.status_code == 200
+    return response
+
+
+def test_create_window_insight_shows_symptom_and_split_pickers(
+    client, engine, seed_categories, seed_status_category
+):
+    _create_window_insight(client)
+
+    response = client.get("/insights/rules")
+
+    assert b"Window (days)" in response.data
+    assert b"Symptoms" in response.data
+    assert b"Wanted to go back to bed" in response.data  # a status activity checkbox
+    assert b"Activity split" in response.data
+    with make_session_factory(engine)() as session:
+        insight = session.query(Insight).one()
+        assert insight.window_days == 3
+        assert insight.focus_activity_id is None
+
+
+def test_toggle_window_symptom_and_category(
+    client, engine, seed_categories, seed_status_category
+):
+    _create_window_insight(client)
+    with make_session_factory(engine)() as session:
+        insight_id = session.query(Insight).one().id
+    bed = seed_status_category.activities[0]
+    exercise_id = seed_categories["exercise"].id
+
+    client.post(f"/insights/rules/{insight_id}/symptoms/{bed.id}")
+    client.post(f"/insights/rules/{insight_id}/window-categories/{exercise_id}")
+
+    with make_session_factory(engine)() as session:
+        insight = session.get(Insight, insight_id)
+        assert [a.id for a in insight.symptom_activities] == [bed.id]
+        assert [c.id for c in insight.window_categories] == [exercise_id]
+
+    # toggling again removes them
+    client.post(f"/insights/rules/{insight_id}/symptoms/{bed.id}")
+    with make_session_factory(engine)() as session:
+        assert session.get(Insight, insight_id).symptom_activities == []
+
+
+def test_insights_page_renders_window_grid_with_totals(
+    client, engine, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]  # score 1
+    walked_the_dog = seed_categories["exercise"].activities[0]  # score 2
+    bed = seed_status_category.activities[0]
+    _create_window_insight(client, window_days=3)
+    with make_session_factory(engine)() as session:
+        insight = session.query(Insight).one()
+        insight.symptom_activities.append(session.get(Activity, bed.id))
+        session.add_all(
+            [
+                Entry(activity_id=bed.id, entry_date=DAY),
+                Entry(activity_id=morning_routine.id, entry_date=DAY - datetime.timedelta(days=2)),
+                Entry(activity_id=walked_the_dog.id, entry_date=DAY - datetime.timedelta(days=1)),
+                Entry(activity_id=walked_the_dog.id, entry_date=DAY),  # symptom day, excluded
+            ]
+        )
+        session.commit()
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"3-day total" in response.data
+    assert b"All activity" in response.data
+
+
+def test_set_window_days_to_zero_converts_back_to_leg_based(
+    client, engine, seed_categories, seed_status_category
+):
+    _create_window_insight(client)
+    with make_session_factory(engine)() as session:
+        insight_id = session.query(Insight).one().id
+
+    client.post(f"/insights/rules/{insight_id}/window", data={"window_days": "0"})
+
+    with make_session_factory(engine)() as session:
+        insight = session.get(Insight, insight_id)
+        assert insight.window_days is None
+        assert insight.is_window is False

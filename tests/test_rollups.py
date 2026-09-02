@@ -8,6 +8,7 @@ from activity_tracker.rollups import (
     get_insight_grids,
     get_range_summaries,
     get_status_streaks,
+    get_window_insight_grids,
     total_score,
 )
 
@@ -549,3 +550,90 @@ def test_get_status_streaks_current_run_ending_today(db_session, seed_status_cat
     assert result.current_run_days == 2
 
 
+
+
+def _window_insight(name, window_days, symptoms, categories=(), sort_order=0):
+    return Insight(
+        name=name,
+        window_days=window_days,
+        sort_order=sort_order,
+        symptom_activities=list(symptoms),
+        window_categories=list(categories),
+    )
+
+
+def test_get_window_insight_grids_totals_days_strictly_before_symptom(
+    db_session, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]  # score 1
+    walked_the_dog = seed_categories["exercise"].activities[0]  # score 2
+    bed, _ = seed_status_category.activities
+
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=DAY),  # symptom on Jul 17
+            Entry(activity=morning_routine, entry_date=DAY - datetime.timedelta(days=4)),  # out of window
+            Entry(activity=morning_routine, entry_date=DAY - datetime.timedelta(days=2)),  # Jul 15
+            Entry(activity=walked_the_dog, entry_date=DAY - datetime.timedelta(days=1)),  # Jul 16
+            Entry(activity=walked_the_dog, entry_date=DAY),  # symptom day itself, must be excluded
+            _window_insight("Bed vs prior activity", 3, [bed]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_window_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.day_offsets == [-3, -2, -1]
+    assert len(grid.blocks) == 1
+    block = grid.blocks[0]
+    assert block.label == "All activity"
+    [row] = block.rows
+    assert row.symptom_day == DAY
+    assert [c.score for c in row.day_cells] == [0, 1, 2]  # Jul 14, 15, 16
+    assert row.total == 3
+
+
+def test_get_window_insight_grids_one_block_per_selected_category(
+    db_session, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]  # Home, score 1
+    walked_the_dog = seed_categories["exercise"].activities[0]  # Exercise, score 2
+    bed, _ = seed_status_category.activities
+
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=DAY),
+            Entry(activity=morning_routine, entry_date=DAY - datetime.timedelta(days=2)),
+            Entry(activity=walked_the_dog, entry_date=DAY - datetime.timedelta(days=1)),
+            _window_insight(
+                "Bed by category",
+                3,
+                [bed],
+                [seed_categories["exercise"], seed_categories["home"]],
+            ),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_window_insight_grids(db_session, _all_insights(db_session))
+
+    # Blocks always follow category sort_order, not selection order.
+    assert [b.label for b in grid.blocks] == ["Home", "Exercise"]
+    home_row = grid.blocks[0].rows[0]
+    exercise_row = grid.blocks[1].rows[0]
+    assert [c.score for c in home_row.day_cells] == [0, 1, 0]
+    assert home_row.total == 1
+    assert [c.score for c in exercise_row.day_cells] == [0, 0, 2]
+    assert exercise_row.total == 2
+
+
+def test_get_window_insight_grids_no_symptoms_still_produces_a_grid(
+    db_session, seed_categories, seed_status_category
+):
+    db_session.add(_window_insight("Empty window insight", 5, []))
+    db_session.commit()
+
+    [grid] = get_window_insight_grids(db_session, _all_insights(db_session))
+
+    assert grid.has_symptoms is False
+    assert grid.blocks[0].rows == []

@@ -1,0 +1,42 @@
+<details class="insight-card">
+  <summary>{{ grid.name }}</summary>
+  {% if not grid.has_symptoms %}
+  <p class="empty-state">No symptoms picked yet — <a href="{{ url_for('insight_rules_view') }}">choose some &rarr;</a></p>
+  {% elif not grid.blocks or not grid.blocks[0].rows %}
+  <p class="empty-state">No symptom days recorded yet.</p>
+  {% else %}
+  {% for block in grid.blocks %}
+  <h3 class="insight-window-block-label">{{ block.label }}</h3>
+  <div class="insight-grid-wrap">
+    <table class="insight-grid">
+      <thead>
+        <tr>
+          <th scope="col">Symptom day</th>
+          {% for offset in grid.day_offsets %}
+          <th scope="col">Day {{ offset }}</th>
+          {% endfor %}
+          <th scope="col">{{ grid.window_days }}-day total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in block.rows %}
+        <tr>
+          <td>
+            <a href="{{ url_for('day_view', date_str=row.symptom_day.isoformat()) }}">
+              {{ row.symptom_day.strftime('%b %-d, %Y') }}
+            </a>
+          </td>
+          {% for cell in row.day_cells %}
+          <td class="insight-grid-cell">
+            <a href="{{ url_for('day_view', date_str=cell.date.isoformat()) }}">{{ cell.score }}</a>
+          </td>
+          {% endfor %}
+          <td class="insight-grid-cell"><strong>{{ row.total }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+  {% endif %}
+</details>

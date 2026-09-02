@@ -48,6 +48,53 @@
       </span>
     </div>
 
+    {% if insight.is_window %}
+    <label class="insight-focus-label">
+      Window (days)
+      <input
+        type="number"
+        min="1"
+        value="{{ insight.window_days }}"
+        hx-post="{{ url_for('set_insight_window_days', insight_id=insight.id) }}"
+        hx-trigger="change"
+        hx-target="#insight-rules-list"
+        hx-swap="outerHTML"
+        name="window_days"
+      >
+    </label>
+
+    <fieldset class="insight-window-picker">
+      <legend>Symptoms</legend>
+      {% for activity in status_activities %}
+      <label>
+        <input
+          type="checkbox"
+          {% if activity in insight.symptom_activities %}checked{% endif %}
+          hx-post="{{ url_for('toggle_insight_symptom', insight_id=insight.id, activity_id=activity.id) }}"
+          hx-target="#insight-rules-list"
+          hx-swap="outerHTML"
+        >
+        {{ activity.name }}
+      </label>
+      {% endfor %}
+    </fieldset>
+
+    <fieldset class="insight-window-picker">
+      <legend>Activity split (none = one "all activity" total)</legend>
+      {% for category in scored_categories %}
+      <label>
+        <input
+          type="checkbox"
+          {% if category in insight.window_categories %}checked{% endif %}
+          hx-post="{{ url_for('toggle_insight_window_category', insight_id=insight.id, category_id=category.id) }}"
+          hx-target="#insight-rules-list"
+          hx-swap="outerHTML"
+        >
+        {{ category.name }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% else %}
     <label class="insight-focus-label">
       Focus
       <select
@@ -152,6 +199,7 @@
       </label>
       <button type="submit">Add leg</button>
     </form>
+    {% endif %}
 
     <button
       type="button"
@@ -185,7 +233,16 @@
         <input type="checkbox" name="focus_negate">
         Not checked
       </label>
+      <label>
+        Window (days)
+        <input type="number" name="window_days" min="1" placeholder="leg-based if blank">
+      </label>
       <button type="submit">Create insight</button>
     </form>
+    <p class="empty-state">
+      Fill "Window (days)" to make an activity-window insight instead: it ignores
+      the focus and instead totals activity for the N days before each symptom
+      day (pick symptoms on its card once created).
+    </p>
   </section>
 </div>

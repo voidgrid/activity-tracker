@@ -2,12 +2,30 @@ from __future__ import annotations
 
 import datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, Table, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
     pass
+
+
+# Association tables for "activity window" insights (see Insight.window_days):
+# which status activities count as this insight's symptoms, and which scored
+# categories get their own stacked block (empty -> a single "all activity" block).
+insight_symptoms = Table(
+    "insight_symptoms",
+    Base.metadata,
+    Column("insight_id", Integer, ForeignKey("insights.id"), primary_key=True),
+    Column("activity_id", Integer, ForeignKey("activities.id"), primary_key=True),
+)
+
+insight_window_categories = Table(
+    "insight_window_categories",
+    Base.metadata,
+    Column("insight_id", Integer, ForeignKey("insights.id"), primary_key=True),
+    Column("category_id", Integer, ForeignKey("categories.id"), primary_key=True),
+)
 
 
 class Category(Base):
@@ -66,12 +84,29 @@ class Insight(Base):
     # from the first entry ever recorded to today), instead of days it was.
     focus_negate: Mapped[bool] = mapped_column(default=False)
     sort_order: Mapped[int] = mapped_column(default=0)
+    # When set (>= 1), this is an "activity window" insight instead of a
+    # leg-based one: focus_*/rules are unused; instead symptom_activities +
+    # window_categories drive it, and it shows, for every day one of its
+    # symptoms was checked, the total activity score on each of the
+    # window_days days strictly before it (plus a window total). NULL = a
+    # normal leg-based insight, behaviour unchanged.
+    window_days: Mapped[int | None] = mapped_column(default=None)
 
     focus_activity: Mapped[Activity | None] = relationship(foreign_keys=[focus_activity_id])
     focus_category: Mapped[Category | None] = relationship(foreign_keys=[focus_category_id])
     rules: Mapped[list["InsightRule"]] = relationship(
         back_populates="insight", cascade="all, delete-orphan", order_by="InsightRule.sort_order"
     )
+    symptom_activities: Mapped[list[Activity]] = relationship(
+        secondary=insight_symptoms, order_by="Activity.sort_order"
+    )
+    window_categories: Mapped[list[Category]] = relationship(
+        secondary=insight_window_categories, order_by="Category.sort_order"
+    )
+
+    @property
+    def is_window(self) -> bool:
+        return self.window_days is not None
 
 
 class InsightRule(Base):

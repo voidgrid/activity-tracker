@@ -317,6 +317,117 @@ def get_insight_grids(
 
 
 @dataclass
+class WindowInsightDayCell:
+    date: datetime.date
+    score: int  # total activity score that day (all scored categories, or one)
+
+
+@dataclass
+class WindowInsightRow:
+    symptom_day: datetime.date
+    day_cells: list[WindowInsightDayCell]  # ordered oldest -> newest, len == window_days
+    total: int
+
+
+@dataclass
+class WindowInsightBlock:
+    label: str  # "All activity" or a category name
+    category_id: int | None  # None for the all-activity block
+    rows: list[WindowInsightRow]
+
+
+@dataclass
+class WindowInsightGrid:
+    name: str
+    window_days: int | None
+    day_offsets: list[int]  # e.g. [-5, -4, -3, -2, -1], for column headers
+    blocks: list[WindowInsightBlock]
+    has_symptoms: bool
+
+
+def get_window_insight_grids(
+    session: Session,
+    insights: list[Insight],
+    today: datetime.date | None = None,
+) -> list[WindowInsightGrid]:
+    """One grid per "activity window" `Insight` (one whose `window_days` is
+    set), in the given order. A row is a day one of the insight's
+    `symptom_activities` was checked; the columns are the `window_days` days
+    *strictly before* that day, each showing the total activity score on
+    that day, followed by the window total. If the insight has
+    `window_categories`, the whole table is repeated as one stacked block
+    per category (restricted to that category's activities); otherwise a
+    single "All activity" block sums every scored category. Every insight
+    passed in produces a grid, even with no symptoms or no symptom days
+    yet — the caller decides which to show."""
+    today = today or datetime.date.today()
+    scored_ids = {c.id for c in _ordered_categories(session)}
+
+    grids = []
+    for insight in insights:
+        n = insight.window_days
+        symptom_ids = [a.id for a in insight.symptom_activities]
+        symptom_days = (
+            sorted(
+                set(
+                    session.scalars(
+                        select(Entry.entry_date).where(Entry.activity_id.in_(symptom_ids))
+                    )
+                )
+            )
+            if symptom_ids
+            else []
+        )
+        offsets = list(range(-n, 0)) if n else []
+
+        if symptom_days and n:
+            range_start = symptom_days[0] - datetime.timedelta(days=n)
+            range_end = symptom_days[-1] - datetime.timedelta(days=1)
+            scores_by_day = _scores_by_day_and_category(session, range_start, range_end)
+        else:
+            scores_by_day = {}
+
+        block_specs: list[tuple[str, int | None]] = (
+            [(c.name, c.id) for c in insight.window_categories if c.id in scored_ids]
+            if insight.window_categories
+            else [("All activity", None)]
+        )
+
+        blocks = []
+        for label, category_id in block_specs:
+            rows = []
+            for day in symptom_days:
+                cells = []
+                for offset in offsets:
+                    cell_date = day + datetime.timedelta(days=offset)
+                    day_map = scores_by_day.get(cell_date, {})
+                    if category_id is None:
+                        score = sum(v for k, v in day_map.items() if k in scored_ids)
+                    else:
+                        score = day_map.get(category_id, 0)
+                    cells.append(WindowInsightDayCell(date=cell_date, score=score))
+                rows.append(
+                    WindowInsightRow(
+                        symptom_day=day,
+                        day_cells=cells,
+                        total=sum(c.score for c in cells),
+                    )
+                )
+            blocks.append(WindowInsightBlock(label=label, category_id=category_id, rows=rows))
+
+        grids.append(
+            WindowInsightGrid(
+                name=insight.name,
+                window_days=n,
+                day_offsets=offsets,
+                blocks=blocks,
+                has_symptoms=bool(symptom_ids),
+            )
+        )
+    return grids
+
+
+@dataclass
 class StreakResult:
     activity_name: str
     total_checked_days: int

@@ -15,6 +15,7 @@ from activity_tracker.rollups import (
     get_insight_grids,
     get_range_summaries,
     get_status_streaks,
+    get_window_insight_grids,
     total_score,
 )
 from activity_tracker.rollups import week_bounds as _week_bounds
@@ -593,18 +594,47 @@ def create_app(config: type[Config] = Config) -> Flask:
 
         session = get_session()
         insights = session.query(Insight).order_by(Insight.sort_order).all()
-        insight_grids = get_insight_grids(session, insights, granularity, app.config["WEEK_START"])
+        classic_grids = iter(
+            get_insight_grids(
+                session,
+                [i for i in insights if not i.is_window],
+                granularity,
+                app.config["WEEK_START"],
+            )
+        )
+        window_grids = iter(
+            get_window_insight_grids(session, [i for i in insights if i.is_window])
+        )
+        # Re-interleave both kinds back into the insights' own sort order.
+        sections = [
+            ("window", next(window_grids)) if i.is_window else ("classic", next(classic_grids))
+            for i in insights
+        ]
         streaks = get_status_streaks(session)
         return render_template(
             "insights.html",
             granularity=granularity,
-            insight_grids=insight_grids,
+            sections=sections,
             streaks=streaks,
         )
 
+    def status_activities(session) -> list[Activity]:
+        return (
+            session.query(Activity)
+            .join(Category, Activity.category_id == Category.id)
+            .filter(Category.is_status.is_(True))
+            .order_by(Category.sort_order, Activity.sort_order)
+            .all()
+        )
+
     def insight_rules_context(session) -> dict:
-        insights = session.query(Insight).order_by(Insight.sort_order).all()
-        return {"insights": insights, "categories": all_categories(session)}
+        categories = all_categories(session)
+        return {
+            "insights": session.query(Insight).order_by(Insight.sort_order).all(),
+            "categories": categories,
+            "status_activities": status_activities(session),
+            "scored_categories": [c for c in categories if not c.is_status],
+        }
 
     @app.get("/insights/rules")
     def insight_rules_view():
@@ -618,19 +648,35 @@ def create_app(config: type[Config] = Config) -> Flask:
         name = (request.form.get("name") or "").strip()
         if not name:
             abort(400)
-        focus_activity_id, focus_category_id = parse_target(session, request.form.get("focus_target"))
-        focus_negate = request.form.get("focus_negate") == "on"
         if session.query(Insight).filter(Insight.name == name).one_or_none() is not None:
             abort(400)
 
         max_sort_order = session.query(func.max(Insight.sort_order)).scalar()
+        next_sort_order = (max_sort_order or 0) + 1
+
+        raw_window = (request.form.get("window_days") or "").strip()
+        if raw_window:
+            # "Activity window" insight: name + window length only; symptoms
+            # and scope categories are picked on the insight's card after.
+            try:
+                window_days = int(raw_window)
+            except ValueError:
+                abort(400)
+            if window_days < 1:
+                abort(400)
+            session.add(Insight(name=name, window_days=window_days, sort_order=next_sort_order))
+            session.commit()
+            return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+        focus_activity_id, focus_category_id = parse_target(session, request.form.get("focus_target"))
+        focus_negate = request.form.get("focus_negate") == "on"
         session.add(
             Insight(
                 name=name,
                 focus_activity_id=focus_activity_id,
                 focus_category_id=focus_category_id,
                 focus_negate=focus_negate,
-                sort_order=(max_sort_order or 0) + 1,
+                sort_order=next_sort_order,
             )
         )
         session.commit()
@@ -711,6 +757,65 @@ def create_app(config: type[Config] = Config) -> Flask:
 
         insights = session.query(Insight).order_by(Insight.sort_order).all()
         move_sort_order(session, insights, insight, request.form.get("direction", ""))
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/window")
+    def set_insight_window_days(insight_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+
+        raw = (request.form.get("window_days") or "").strip()
+        if raw == "":
+            insight.window_days = None
+        else:
+            try:
+                value = int(raw)
+            except ValueError:
+                abort(400)
+            if value < 0:
+                abort(400)
+            # 0 clears it (converts the insight back to a leg-based one).
+            insight.window_days = value or None
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/symptoms/<int:activity_id>")
+    def toggle_insight_symptom(insight_id, activity_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+        activity = session.get(Activity, activity_id)
+        if activity is None:
+            abort(404)
+
+        if activity in insight.symptom_activities:
+            insight.symptom_activities.remove(activity)
+        else:
+            insight.symptom_activities.append(activity)
+        session.commit()
+
+        return render_template("_insight_rules_list.html", **insight_rules_context(session))
+
+    @app.post("/insights/rules/<int:insight_id>/window-categories/<int:category_id>")
+    def toggle_insight_window_category(insight_id, category_id):
+        session = get_session()
+        insight = session.get(Insight, insight_id)
+        if insight is None:
+            abort(404)
+        category = session.get(Category, category_id)
+        if category is None:
+            abort(404)
+
+        if category in insight.window_categories:
+            insight.window_categories.remove(category)
+        else:
+            insight.window_categories.append(category)
+        session.commit()
 
         return render_template("_insight_rules_list.html", **insight_rules_context(session))
 
