@@ -60,6 +60,29 @@ def _scores_by_day_and_category(
     return result
 
 
+def _focus_scores_by_day(
+    session: Session,
+    activity_id: int | None,
+    category_id: int | None,
+    start: datetime.date,
+    end: datetime.date,
+) -> dict[datetime.date, int]:
+    """Per-day score contributed by an insight's focus target (a single
+    activity, or every activity in a category) over [start, end]. Status
+    activities score 0, so a status focus yields an all-zero map."""
+    query = (
+        select(Entry.entry_date, func.sum(Activity.score))
+        .join(Activity, Entry.activity_id == Activity.id)
+        .where(Entry.entry_date >= start, Entry.entry_date <= end)
+        .group_by(Entry.entry_date)
+    )
+    if activity_id is not None:
+        query = query.where(Entry.activity_id == activity_id)
+    else:
+        query = query.where(Activity.category_id == category_id)
+    return {entry_date: total for entry_date, total in session.execute(query).all()}
+
+
 def get_range_summaries(
     session: Session, start: datetime.date, end: datetime.date
 ) -> list[DaySummary]:
@@ -161,6 +184,12 @@ class InsightGridRow:
     period_start: datetime.date
     label: str
     predictor_cells: list[InsightGridCell]  # aligned with InsightGrid.predictor_labels
+    # Day granularity only (None at week/month): scores over the trailing 7
+    # days ending the day before this row's date. `prev_week_total` is the
+    # full roll-up (every scored category); `prev_week_focus` is only the
+    # score contributed by this insight's focus target.
+    prev_week_total: int | None = None
+    prev_week_focus: int | None = None
 
 
 @dataclass
@@ -275,6 +304,28 @@ def get_insight_grids(
             negates.append(rule.negate)
             predictor_day_sets.append(days)
 
+        # Trailing-week score columns are day-granularity only. Precompute
+        # per-day totals across the widest window any row can reach back into
+        # (7 days before the earliest focus day, through the day before the
+        # latest), then slice per row.
+        prev_total_by_day: dict[datetime.date, int] = {}
+        prev_focus_by_day: dict[datetime.date, int] = {}
+        if granularity == "day" and checked_days:
+            span_start = min(checked_days) - datetime.timedelta(days=7)
+            span_end = max(checked_days) - datetime.timedelta(days=1)
+            if span_start <= span_end:
+                prev_total_by_day = {
+                    s.day: s.total_score
+                    for s in get_range_summaries(session, span_start, span_end)
+                }
+                prev_focus_by_day = _focus_scores_by_day(
+                    session,
+                    insight.focus_activity_id,
+                    insight.focus_category_id,
+                    span_start,
+                    span_end,
+                )
+
         rows = []
         for period_start in _period_starts_for_days(checked_days, granularity, week_start):
             range_start, range_end = _period_bounds(period_start, granularity, week_start)
@@ -299,11 +350,21 @@ def get_insight_grids(
             if granularity != "day" and not any(c.count > 0 for c in cells):
                 continue
 
+            prev_week_total = prev_week_focus = None
+            if granularity == "day":
+                window = [
+                    period_start - datetime.timedelta(days=n) for n in range(1, 8)
+                ]
+                prev_week_total = sum(prev_total_by_day.get(d, 0) for d in window)
+                prev_week_focus = sum(prev_focus_by_day.get(d, 0) for d in window)
+
             rows.append(
                 InsightGridRow(
                     period_start=period_start,
                     label=_period_label(period_start, granularity, week_start),
                     predictor_cells=cells,
+                    prev_week_total=prev_week_total,
+                    prev_week_focus=prev_week_focus,
                 )
             )
         grids.append(

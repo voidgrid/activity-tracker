@@ -15,6 +15,10 @@
           {% for label in grid.predictor_labels %}
           <th scope="col">{{ label }}</th>
           {% endfor %}
+          {% if granularity == "day" %}
+          <th scope="col">Prev. week total</th>
+          <th scope="col">Prev. week (focus)</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody>
@@ -42,6 +46,10 @@
             {% endif %}
           </td>
           {% endfor %}
+          {% if granularity == "day" %}
+          <td class="insight-grid-cell">{{ row.prev_week_total }}</td>
+          <td class="insight-grid-cell">{{ row.prev_week_focus }}</td>
+          {% endif %}
         </tr>
         {% endfor %}
       </tbody>

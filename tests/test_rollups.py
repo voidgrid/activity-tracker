@@ -499,6 +499,54 @@ def test_get_insight_grids_day_granularity_keeps_unmatched_rows(db_session, seed
     assert row.predictor_cells[0].count == 0
 
 
+def test_get_insight_grids_day_granularity_trailing_week_score_columns(
+    db_session, seed_categories
+):
+    morning = seed_categories["home"].activities[0]  # score 1
+    dog = seed_categories["exercise"].activities[0]  # score 2
+    focus_day = datetime.date(2026, 7, 20)
+    db_session.add_all(
+        [
+            Entry(activity=morning, entry_date=focus_day),  # the focus check itself
+            Entry(activity=morning, entry_date=focus_day - datetime.timedelta(days=2)),
+            Entry(activity=dog, entry_date=focus_day - datetime.timedelta(days=3)),
+            Entry(activity=morning, entry_date=focus_day - datetime.timedelta(days=8)),  # outside window
+            _insight("Morning check", morning),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="day")
+
+    row = next(r for r in grid.rows if r.period_start == focus_day)
+    assert row.prev_week_total == 3  # morning(1) on -2 + dog(2) on -3
+    assert row.prev_week_focus == 1  # only morning on -2
+
+
+def test_get_insight_grids_trailing_week_score_columns_none_off_day_granularity(
+    db_session, seed_categories
+):
+    morning = seed_categories["home"].activities[0]
+    dog = seed_categories["exercise"].activities[0]
+    day = datetime.date(2026, 7, 20)
+    db_session.add_all(
+        [
+            Entry(activity=morning, entry_date=day),
+            Entry(activity=dog, entry_date=day),
+            _insight("Morning check", morning, [(dog, "same")]),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(
+        db_session, _all_insights(db_session), granularity="week"
+    )
+
+    [row] = grid.rows
+    assert row.prev_week_total is None
+    assert row.prev_week_focus is None
+
+
 def test_get_status_streaks_includes_every_status_activity_even_unchecked(
     db_session, seed_status_category
 ):
