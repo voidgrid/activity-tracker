@@ -547,6 +547,139 @@ def test_get_insight_grids_trailing_week_score_columns_none_off_day_granularity(
     assert row.prev_week_focus is None
 
 
+def _score_insight(name, focus, *legs, sort_order=0):
+    """legs: (direction, category_id_or_None) tuples for score predictors."""
+    insight = Insight(name=name, focus_activity_id=focus.id, sort_order=sort_order)
+    for i, (direction, category_id) in enumerate(legs):
+        insight.rules.append(
+            InsightRule(
+                target_activity_id=focus.id,
+                predictor_score=True,
+                predictor_category_id=category_id,
+                direction=direction,
+                sort_order=i,
+            )
+        )
+    return insight
+
+
+def test_get_insight_grids_total_score_leg_day_granularity(
+    db_session, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+    morning = seed_categories["home"].activities[0]  # score 1
+    dog = seed_categories["exercise"].activities[0]  # score 2
+    day = datetime.date(2026, 7, 10)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=morning, entry_date=day - datetime.timedelta(days=1)),
+            Entry(activity=dog, entry_date=day - datetime.timedelta(days=1)),
+            _score_insight("Bed vs prior-day activity", bed, ("before", None)),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="day")
+
+    assert grid.predictor_labels == ["Total activity score (day before)"]
+    [row] = grid.rows
+    [cell] = row.predictor_cells
+    assert cell.is_score is True
+    assert cell.score == 3
+    assert cell.count == 0  # never keeps a week/month row on its own
+    assert cell.matched_day == day - datetime.timedelta(days=1)
+
+
+def test_get_insight_grids_category_score_leg_only_counts_that_category(
+    db_session, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+    morning = seed_categories["home"].activities[0]  # Home, score 1
+    dog = seed_categories["exercise"].activities[0]  # Exercise, score 2
+    day = datetime.date(2026, 7, 10)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=day),
+            Entry(activity=morning, entry_date=day),
+            Entry(activity=dog, entry_date=day),
+            _score_insight(
+                "Bed vs same-day exercise", bed, ("same", seed_categories["exercise"].id)
+            ),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="day")
+
+    assert grid.predictor_labels == ["Exercise score (same day)"]
+    [cell] = grid.rows[0].predictor_cells
+    assert cell.score == 2  # dog only, not the Home check
+
+
+def test_get_insight_grids_score_only_insight_has_no_week_rows(
+    db_session, seed_categories, seed_status_category
+):
+    bed = seed_status_category.activities[0]
+    dog = seed_categories["exercise"].activities[0]
+    monday = datetime.date(2026, 7, 6)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=monday),
+            Entry(activity=bed, entry_date=monday + datetime.timedelta(days=2)),
+            Entry(activity=dog, entry_date=monday - datetime.timedelta(days=1)),
+            _score_insight("Bed vs prior activity", bed, ("before", None)),
+        ]
+    )
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="week")
+
+    assert grid.rows == []  # a score leg never keeps a week row on its own
+
+
+def test_get_insight_grids_score_leg_week_sums_across_focus_days(
+    db_session, seed_categories, seed_status_category
+):
+    bed, did_too_much = seed_status_category.activities
+    dog = seed_categories["exercise"].activities[0]  # score 2
+    monday = datetime.date(2026, 7, 6)
+    d1 = monday
+    d2 = monday + datetime.timedelta(days=2)
+    db_session.add_all(
+        [
+            Entry(activity=bed, entry_date=d1),
+            Entry(activity=bed, entry_date=d2),
+            # a same-day check leg so the week row is kept
+            Entry(activity=did_too_much, entry_date=d1),
+            Entry(activity=did_too_much, entry_date=d2),
+            # dog on the day before each focus day: 2 + 2
+            Entry(activity=dog, entry_date=d1 - datetime.timedelta(days=1)),
+            Entry(activity=dog, entry_date=d2 - datetime.timedelta(days=1)),
+        ]
+    )
+    insight = _score_insight("Bed week", bed, ("before", None))
+    insight.rules.append(
+        InsightRule(
+            target_activity_id=bed.id,
+            predictor_activity_id=did_too_much.id,
+            direction="same",
+            sort_order=1,
+        )
+    )
+    db_session.add(insight)
+    db_session.commit()
+
+    [grid] = get_insight_grids(db_session, _all_insights(db_session), granularity="week")
+
+    [row] = grid.rows
+    score_cell, check_cell = row.predictor_cells
+    assert score_cell.is_score is True
+    assert score_cell.score == 4  # 2 + 2 across both focus days
+    assert score_cell.matched_day is None  # no single date at week granularity
+    assert check_cell.count == 2
+
+
 def test_get_status_streaks_includes_every_status_activity_even_unchecked(
     db_session, seed_status_category
 ):

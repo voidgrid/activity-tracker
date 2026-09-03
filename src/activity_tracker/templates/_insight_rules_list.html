@@ -1,4 +1,4 @@
-{% macro target_options(categories, selected_activity_id=none, selected_category_id=none) %}
+{% macro target_options(categories, selected_activity_id=none, selected_category_id=none, include_score=false) %}
   {% for category in categories %}
   <optgroup label="{{ category.name }}">
     {% for activity in category.activities if activity.is_active %}
@@ -11,6 +11,14 @@
     <option value="category:{{ category.id }}"{% if category.id == selected_category_id %} selected{% endif %}>{{ category.name }} (any activity)</option>
     {% endfor %}
   </optgroup>
+  {% if include_score %}
+  <optgroup label="Activity score">
+    <option value="score:total">Total activity score</option>
+    {% for category in categories if not category.is_status %}
+    <option value="score:{{ category.id }}">{{ category.name }} score</option>
+    {% endfor %}
+  </optgroup>
+  {% endif %}
 {% endmacro %}
 
 <div id="insight-rules-list">
@@ -129,7 +137,15 @@
         <tbody>
           {% for rule in insight.rules %}
           <tr>
-            <td>{{ rule.predictor_activity.name if rule.predictor_activity else rule.predictor_category.name }}</td>
+            <td>
+              {%- if rule.predictor_score -%}
+                {{ (rule.predictor_category.name ~ " score") if rule.predictor_category else "Total activity score" }}
+              {%- elif rule.predictor_activity -%}
+                {{ rule.predictor_activity.name }}
+              {%- else -%}
+                {{ rule.predictor_category.name }}
+              {%- endif -%}
+            </td>
             <td>
               <select
                 hx-post="{{ url_for('update_insight_rule_direction', insight_id=insight.id, rule_id=rule.id) }}"
@@ -186,7 +202,7 @@
       <label>
         Predictor
         <select name="predictor_target" required>
-          {{ target_options(categories) }}
+          {{ target_options(categories, include_score=true) }}
         </select>
       </label>
       <label>

@@ -182,6 +182,28 @@ def test_insights_view_shows_insight_grid(client, engine, seed_categories, seed_
     assert DAY.strftime("%b %-d, %Y").encode() in response.data
 
 
+def test_insights_view_renders_score_leg_cell(client, engine, seed_categories, seed_status_category):
+    bed = seed_status_category.activities[0]
+    dog = seed_categories["exercise"].activities[0]  # score 2
+    with make_session_factory(engine)() as session:
+        insight = Insight(name="Bed vs prior activity", focus_activity_id=bed.id)
+        insight.rules.append(
+            InsightRule(target_activity_id=bed.id, predictor_score=True, direction="before")
+        )
+        session.add(insight)
+        session.commit()
+    client.post(f"/entry/{DAY.isoformat()}/activities/{bed.id}/toggle")
+    prev_day = DAY - datetime.timedelta(days=1)
+    client.post(f"/entry/{prev_day.isoformat()}/activities/{dog.id}/toggle")
+
+    response = client.get("/insights")
+
+    assert response.status_code == 200
+    assert b"Total activity score (day before)" in response.data
+    # the score (2) rendered as a link to the offset day
+    assert f'/day/{prev_day.isoformat()}'.encode() in response.data
+
+
 def test_insights_view_insight_grid_marks_unmatched_day(client, engine, seed_categories, seed_status_category):
     bed, did_too_much = seed_status_category.activities
     _add_insight(engine, "Bed and did too much", bed, [(did_too_much, "before")])
@@ -672,6 +694,96 @@ def test_create_insight_leg_rejects_category_predictor_equal_category_focus(
     response = client.post(
         f"/insights/rules/{insight_id}/legs",
         data={"predictor_target": f"category:{exercise_id}", "direction": "before"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_insight_leg_with_total_score_predictor(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": "score:total", "direction": "before"},
+    )
+
+    assert response.status_code == 200
+    assert b"Total activity score" in response.data
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        assert rule.predictor_score is True
+        assert rule.predictor_activity_id is None
+        assert rule.predictor_category_id is None
+
+
+def test_create_insight_leg_with_category_score_predictor(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    exercise_id = seed_categories["exercise"].id
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"score:{exercise_id}", "direction": "same"},
+    )
+
+    assert response.status_code == 200
+    assert b"Exercise score" in response.data
+    with make_session_factory(engine)() as session:
+        [rule] = session.query(InsightRule).all()
+        assert rule.predictor_score is True
+        assert rule.predictor_category_id == exercise_id
+
+
+def test_score_and_checked_predictor_for_same_category_coexist(
+    client, engine, seed_categories
+):
+    morning_routine = seed_categories["home"].activities[0]
+    exercise_id = seed_categories["exercise"].id
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"category:{exercise_id}", "direction": "before"},
+    )
+    client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"score:{exercise_id}", "direction": "before"},
+    )
+
+    with make_session_factory(engine)() as session:
+        assert session.query(InsightRule).count() == 2
+
+
+def test_create_insight_leg_rejects_score_of_status_category(
+    client, engine, seed_categories, seed_status_category
+):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/legs",
+        data={"predictor_target": f"score:{seed_status_category.id}", "direction": "before"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_insight_rejects_score_as_focus(client, engine, seed_categories):
+    response = client.post(
+        "/insights/rules",
+        data={"name": "Bad", "focus_target": "score:total"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_change_insight_focus_rejects_score(client, engine, seed_categories):
+    morning_routine = seed_categories["home"].activities[0]
+    insight_id = _add_insight(engine, "My Insight", morning_routine)
+
+    response = client.post(
+        f"/insights/rules/{insight_id}/focus", data={"focus_target": "score:total"}
     )
 
     assert response.status_code == 400

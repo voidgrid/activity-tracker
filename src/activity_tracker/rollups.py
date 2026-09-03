@@ -174,9 +174,17 @@ class InsightGridCell:
     count: int
     # set only at day granularity, when count == 1: the single matched
     # offset date, for building a link. Aggregated week/month counts don't
-    # correspond to one date, so this is None there.
+    # correspond to one date, so this is None there. (For a score leg it's
+    # the single offset date at day granularity regardless of value, still
+    # for building a link.)
     matched_day: datetime.date | None
     label: str | None
+    # Score legs (InsightRule.predictor_score): the cell shows `score` (the
+    # activity score on the offset day, summed across the period's focus
+    # days at week/month granularity) instead of `count`, and `count` stays
+    # 0 so a score leg never keeps a week/month row on its own.
+    is_score: bool = False
+    score: int | None = None
 
 
 @dataclass
@@ -289,20 +297,55 @@ def get_insight_grids(
         offsets = []
         negates = []
         predictor_day_sets = []
+        rule_is_score = []
+        score_cat_ids = []  # per score leg: None => app-wide total, else a category id
         for rule in sorted(insight.rules, key=lambda r: r.sort_order):
+            offset = {"before": -1, "after": 1, "same": 0}[rule.direction]
+            suffix = {"before": "day before", "after": "day after", "same": "same day"}[rule.direction]
+            if rule.predictor_score:
+                if rule.predictor_category_id is not None:
+                    cat = session.get(Category, rule.predictor_category_id)
+                    name = f"{cat.name} score" if cat else "? score"
+                else:
+                    name = "Total activity score"
+                predictor_labels.append(f"{name} ({suffix})")
+                offsets.append(offset)
+                negates.append(False)
+                predictor_day_sets.append(None)
+                rule_is_score.append(True)
+                score_cat_ids.append(rule.predictor_category_id)
+                continue
             if rule.predictor_activity_id is not None:
                 predictor = session.get(Activity, rule.predictor_activity_id)
             else:
                 predictor = session.get(Category, rule.predictor_category_id)
             days = _checked_days_for(session, rule.predictor_activity_id, rule.predictor_category_id)
-            offset = {"before": -1, "after": 1, "same": 0}[rule.direction]
-            suffix = {"before": "day before", "after": "day after", "same": "same day"}[rule.direction]
             if rule.negate:
                 suffix = f"not {suffix}"
             predictor_labels.append(f"{predictor.name} ({suffix})" if predictor else f"? ({suffix})")
             offsets.append(offset)
             negates.append(rule.negate)
             predictor_day_sets.append(days)
+            rule_is_score.append(False)
+            score_cat_ids.append(None)
+
+        # Per-day, per-category score data for score legs — computed once
+        # over the widest window any offset day can reach (focus days ±1).
+        score_by_day_cat: dict[datetime.date, dict[int, int]] = {}
+        scored_category_ids: set[int] = set()
+        if any(rule_is_score) and checked_days:
+            scored_category_ids = {c.id for c in _ordered_categories(session)}
+            score_by_day_cat = _scores_by_day_and_category(
+                session,
+                min(checked_days) - datetime.timedelta(days=1),
+                max(checked_days) + datetime.timedelta(days=1),
+            )
+
+        def _score_on(day: datetime.date, category_id: int | None) -> int:
+            day_map = score_by_day_cat.get(day, {})
+            if category_id is None:
+                return sum(v for k, v in day_map.items() if k in scored_category_ids)
+            return day_map.get(category_id, 0)
 
         # Trailing-week score columns are day-granularity only. Precompute
         # per-day totals across the widest window any row can reach back into
@@ -332,7 +375,22 @@ def get_insight_grids(
             days_in_period = [d for d in checked_days if range_start <= d <= range_end]
 
             cells = []
-            for offset, negate, days in zip(offsets, negates, predictor_day_sets):
+            for offset, negate, days, is_score, score_cat_id in zip(
+                offsets, negates, predictor_day_sets, rule_is_score, score_cat_ids
+            ):
+                if is_score:
+                    offset_days = [d + datetime.timedelta(days=offset) for d in days_in_period]
+                    single_day = offset_days[0] if granularity == "day" and offset_days else None
+                    cells.append(
+                        InsightGridCell(
+                            count=0,
+                            matched_day=single_day,
+                            label=None,
+                            is_score=True,
+                            score=sum(_score_on(od, score_cat_id) for od in offset_days),
+                        )
+                    )
+                    continue
                 matched_offset_days = [
                     d + datetime.timedelta(days=offset)
                     for d in days_in_period

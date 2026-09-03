@@ -35,7 +35,13 @@
           </td>
           {% for cell in row.predictor_cells %}
           <td class="insight-grid-cell">
-            {% if granularity == "day" %}
+            {% if cell.is_score %}
+              {% if granularity == "day" and cell.matched_day %}
+              <a href="{{ url_for('day_view', date_str=cell.matched_day.isoformat()) }}">{{ cell.score }}</a>
+              {% else %}
+              {{ cell.score }}
+              {% endif %}
+            {% elif granularity == "day" %}
               {% if cell.matched_day %}
               <a href="{{ url_for('day_view', date_str=cell.matched_day.isoformat()) }}">{{ cell.label }}</a>
               {% else %}

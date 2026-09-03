@@ -125,11 +125,20 @@ class InsightRule(Base):
     # not user-chosen per rule anymore, but left in place since this repo
     # never drops columns holding already-configured data.
     target_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
-    # Exactly one of predictor_activity_id/predictor_category_id is set
-    # (enforced in app.py). A category predictor means "any activity in this
-    # category checked on the offset day".
+    # For a checked/not-checked leg, exactly one of
+    # predictor_activity_id/predictor_category_id is set (enforced in
+    # app.py); a category predictor means "any activity in this category
+    # checked on the offset day". For a score leg (predictor_score=True)
+    # predictor_activity_id is always NULL, and predictor_category_id is
+    # NULL for the app-wide total across every scored category or a scored
+    # category id for just that category's score.
     predictor_activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id"), default=None)
     predictor_category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), default=None)
+    # When True this leg is a *score* predictor, not a checked/not-checked
+    # one: its grid cell shows the activity score on the offset day instead
+    # of a match count, and it never counts as a "correlation" for
+    # week/month row filtering. `direction` still selects the offset day.
+    predictor_score: Mapped[bool] = mapped_column(default=False)
     direction: Mapped[str]  # "before", "after", or "same" — predictor checked the day before/after/of the target
     # Legacy: when True, a day matches when the predictor was NOT checked on
     # the offset day, instead of when it was. No longer settable from the UI
