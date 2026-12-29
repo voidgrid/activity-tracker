@@ -1,3 +1,6 @@
+# `pre-commit install` sets up both hooks; hooks without stages run at commit only.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
@@ -6,6 +9,14 @@ repos:
         pass_filenames: false  # upstream gitleaks-system omits this; filenames make gitleaks exit with usage
   - repo: local
     hooks:
+      # Whole history before every push; the commit hook above only sees staged changes.
+      - id: gitleaks-history
+        name: gitleaks (history)
+        entry: gitleaks git --redact --verbose .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: markdownlint
         name: markdownlint
         entry: scripts/lint-md.sh  # pinned markdownlint-cli2 in Docker, same in every repo

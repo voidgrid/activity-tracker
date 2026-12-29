@@ -1,8 +1,7 @@
-# For local run/testing of the *published* image (pulled from the Forgejo
-# registry, not built here — CI pushes on every push to main). Since the
-# registry is private, run `docker login git.willkill.us` first with an
-# account/token that has read access, then `docker compose pull && docker
-# compose up -d`.
+# For local run/testing of the *published* image (pulled from ghcr.io, not built
+# here — CI pushes on every v* tag). If the package is private, run
+# `docker login ghcr.io` first with a token that has `read:packages`, then
+# `docker compose pull && docker compose up -d`.
 #
 # `instance_data` holds the real SQLite database — it survives
 # `docker compose down`, pulls, and image upgrades (Alembic migrations are
@@ -11,7 +10,7 @@
 # — never run either of those against real (non-test) data.
 services:
   app:
-    image: git.willkill.us/wintermute/activity-tracker:latest
+    image: ghcr.io/voidgrid/activity-tracker:latest
     ports:
       - "8000:8000"
     volumes:
